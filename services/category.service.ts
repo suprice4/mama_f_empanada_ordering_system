@@ -2,6 +2,11 @@ import { categoryRepository } from "@/repositories/category.repository";
 import { NotFoundError, ConflictError } from "../lib/errors";
 import { slugify } from "../lib/slug";
 import {
+  paginationQuerySchema,
+  getPaginationParams,
+  buildPaginatedResponse,
+} from "@/lib/pagination";
+import {
   createCategorySchema,
   updateCategorySchema,
   reorderCategoriesSchema,
@@ -14,11 +19,28 @@ export const categoryService = {
   /**
    * Excludes archived categories by default. Pass includeArchived: true
    * for admin views that need to see everything.
+   *
+   * Now backed by real database-level pagination (Prisma skip/take + count()),
+   * instead of loading the full table and slicing it in JS.
    */
-  async getAllCategories(includeArchived = false) {
-    return includeArchived
-      ? categoryRepository.findAll()
-      : categoryRepository.findActive();
+  async getAllCategories(input: {
+    page?: number;
+    limit?: number;
+    includeArchived?: boolean;
+  }) {
+    const { page, limit } = paginationQuerySchema.parse({
+      page: input.page,
+      limit: input.limit,
+    });
+    const { skip, take } = getPaginationParams({ page, limit });
+
+    const { data, total } = await categoryRepository.findAllPaginated({
+      skip,
+      take,
+      includeArchived: input.includeArchived ?? false,
+    });
+
+    return buildPaginatedResponse(data, total, page, limit);
   },
 
   /**
