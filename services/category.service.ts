@@ -113,25 +113,12 @@ export const categoryService = {
   /**
    * Drag-and-drop reorder.
    *
-   * ⚠️ FLAG: category.repository.ts does not currently expose a batch-update
-   * method. This falls back to N sequential repository.update() calls, which
-   * is NOT atomic — if the 3rd of 5 updates fails, the first two are already
-   * committed and the list is left in a partially-reordered state.
-   *
-   * Recommended fix — add to repositories/category.repository.ts:
-   *
-   *   async updateDisplayOrders(items: { id: string; displayOrder: number }[]) {
-   *     return prisma.$transaction(
-   *       items.map((item) =>
-   *         prisma.category.update({
-   *           where: { id: item.id },
-   *           data: { displayOrder: item.displayOrder },
-   *         }),
-   *       ),
-   *     );
-   *   }
-   *
-   * Then swap the Promise.all below for a single categoryRepository.updateDisplayOrders(items) call.
+   * Existence of every id is validated up front (unchanged from before —
+   * this gives a clean 404 naming the specific missing id, rather than
+   * letting Prisma's $transaction fail with a generic P2025 partway through
+   * the batch). Once validated, the actual writes go through
+   * categoryRepository.updateDisplayOrders(), which wraps all updates in a
+   * single prisma.$transaction() — so they all commit together or none do.
    */
   async reorderCategories(input: ReorderCategoriesInput) {
     const { items } = reorderCategoriesSchema.parse(input);
@@ -146,10 +133,6 @@ export const categoryService = {
       }
     });
 
-    return Promise.all(
-      items.map((item) =>
-        categoryRepository.update(item.id, { displayOrder: item.displayOrder }),
-      ),
-    );
+    return categoryRepository.updateDisplayOrders(items);
   },
 };

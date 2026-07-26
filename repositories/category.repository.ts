@@ -82,4 +82,27 @@ export const categoryRepository = {
       data,
     });
   },
+
+  /**
+   * Atomic batch update of displayOrder for multiple categories.
+   * Wrapped in prisma.$transaction() so all updates commit together
+   * or none do — no partially-reordered state if one update fails
+   * partway through the batch.
+   */
+  async updateDisplayOrders(
+    items: { id: string; displayOrder: number }[]
+  ) {
+    return prisma.$transaction(
+      items.map((item) =>
+        prisma.category.update({
+          where: {
+            id: item.id,
+          },
+          data: {
+            displayOrder: item.displayOrder,
+          },
+        })
+      )
+    );
+  },
 };
