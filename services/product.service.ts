@@ -3,12 +3,13 @@ import { categoryRepository } from "@/repositories/category.repository";
 import { slugify } from "@/lib/slug";
 import { NotFoundError, ConflictError } from "@/lib/errors";
 import { getPaginationParams, buildPaginatedResponse } from "@/lib/pagination";
+import { toNumber } from "@/lib/money";
 import {
   createProductSchema,
   updateProductSchema,
   type CreateProductInput,
   type UpdateProductInput,
-} from "@/validations/product.validations";
+} from "@/validations/product.validation";
 
 type ProductFilters = {
   page?: number;
@@ -17,6 +18,26 @@ type ProductFilters = {
   categoryId?: string;
   includeUnavailable?: boolean;
 };
+
+/**
+ * Normalizes a raw Prisma Product (with or without an included
+ * `category` relation — create()/update() don't include it,
+ * findById()/findBySlug()/findAllPaginated() do) into the API response
+ * shape: same fields, but `price` converted from Decimal to a plain
+ * JS number.
+ *
+ * No round2() here — see the plain-language explanation below for why
+ * that's deferred to Order's summation logic rather than applied per
+ * single-Product read.
+ */
+function toProductResponse<T extends { price: unknown }>(
+  product: T
+): Omit<T, "price"> & { price: number } {
+  return {
+    ...product,
+    price: toNumber(product.price),
+  };
+}
 
 export const productService = {
   async getAllProducts(filters: ProductFilters) {
@@ -28,23 +49,21 @@ export const productService = {
       includeUnavailable = false,
     } = filters;
 
-    // productRepository.findAll() has no where/skip/take support (unlike
-    // category's findAllPaginated), so filtering + pagination happen here
-    // in-memory rather than at the DB level. See flagged note above.
-    const allProducts = await productRepository.findAll();
+    const { skip, take } = getPaginationParams({ page, limit });
 
-    const filtered = allProducts.filter((product) => {
-      if (!includeArchived && product.isArchived) return false;
-      if (!includeUnavailable && !product.isAvailable) return false;
-      if (categoryId && product.categoryId !== categoryId) return false;
-      return true;
+    // DB-level filtering + pagination now, matching Category's precedent —
+    // no more fetching every row and slicing in-memory.
+    const { data, total } = await productRepository.findAllPaginated({
+      skip,
+      take,
+      includeArchived,
+      includeUnavailable,
+      categoryId,
     });
 
-    const total = filtered.length;
-    const { skip, take } = getPaginationParams({ page, limit });
-    const data = filtered.slice(skip, skip + take);
+    const normalizedData = data.map(toProductResponse);
 
-    return buildPaginatedResponse(data, total, page, limit);
+    return buildPaginatedResponse(normalizedData, total, page, limit);
   },
 
   async getProductById(id: string) {
@@ -54,7 +73,7 @@ export const productService = {
       throw new NotFoundError("Product not found");
     }
 
-    return product;
+    return toProductResponse(product);
   },
 
   async getProductBySlug(slug: string) {
@@ -64,7 +83,7 @@ export const productService = {
       throw new NotFoundError("Product not found");
     }
 
-    return product;
+    return toProductResponse(product);
   },
 
   async createProduct(input: CreateProductInput) {
@@ -84,7 +103,7 @@ export const productService = {
       );
     }
 
-    return productRepository.create({
+    const created = await productRepository.create({
       categoryId: parsed.categoryId,
       slug,
       name: parsed.name,
@@ -93,6 +112,8 @@ export const productService = {
       imageUrl: parsed.imageUrl,
       displayOrder: parsed.displayOrder,
     });
+
+    return toProductResponse(created);
   },
 
   async updateProduct(id: string, input: UpdateProductInput) {
@@ -104,10 +125,6 @@ export const productService = {
       throw new NotFoundError("Product not found");
     }
 
-    // Same precedent as Category: archived products CAN be updated here.
-    // getProductById/getProductBySlug still 404 on archived (customer-facing
-    // lookups), but staff need to edit an archived product's details without
-    // unarchiving it first. See explanation section (A) for reasoning.
     if (parsed.categoryId) {
       const category = await categoryRepository.findById(parsed.categoryId);
 
@@ -116,12 +133,10 @@ export const productService = {
       }
     }
 
-    // Slug regenerated from new name only if slug not explicitly given,
-    // same convention as updateCategory.
     const slug =
       parsed.slug ?? (parsed.name ? slugify(parsed.name) : undefined);
 
-    return productRepository.update(id, {
+    const updated = await productRepository.update(id, {
       categoryId: parsed.categoryId,
       name: parsed.name,
       slug,
@@ -131,6 +146,8 @@ export const productService = {
       displayOrder: parsed.displayOrder,
       isAvailable: parsed.isAvailable,
     });
+
+    return toProductResponse(updated);
   },
 
   async archiveProduct(id: string) {
@@ -141,10 +158,12 @@ export const productService = {
     }
 
     if (existing.isArchived) {
-      return existing;
+      return toProductResponse(existing);
     }
 
-    return productRepository.update(id, { isArchived: true });
+    const archived = await productRepository.update(id, { isArchived: true });
+
+    return toProductResponse(archived);
   },
 
   async setAvailability(id: string, isAvailable: boolean) {
@@ -154,6 +173,8 @@ export const productService = {
       throw new NotFoundError("Product not found");
     }
 
-    return productRepository.update(id, { isAvailable });
+    const updated = await productRepository.update(id, { isAvailable });
+
+    return toProductResponse(updated);
   },
 };
