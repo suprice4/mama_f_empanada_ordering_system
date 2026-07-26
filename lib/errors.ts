@@ -48,6 +48,16 @@ export class ConflictError extends AppError {
  *   }
  */
 export function handleApiError(error: unknown) {
+  // Malformed JSON in the request body (thrown by request.json() when the
+  // body can't be parsed, e.g. missing quote, trailing comma).
+  // Handled here centrally so every route that does `await request.json()`
+  // inside its try/catch gets a clean 400 automatically — no per-route
+  // wrapper needed. NOTE: this assumes no other code path in the service/
+  // repository layer throws a bare SyntaxError for an unrelated reason.
+  if (error instanceof SyntaxError) {
+    return errorResponse("Invalid JSON in request body", "VALIDATION_ERROR", 400);
+  }
+
   // Zod validation failures (body, query, or param parsing)
   if (error instanceof ZodError) {
     const message = error.issues
