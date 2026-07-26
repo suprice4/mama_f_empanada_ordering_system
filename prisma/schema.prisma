@@ -111,6 +111,8 @@ model Order {
   paymentMethod PaymentMethod
   paymentStatus PaymentStatus @default(PENDING)
 
+  totalAmount Decimal @default(0)
+
   timeSlotId String
   timeSlot   TimeSlot @relation(fields: [timeSlotId], references: [id])
 
