@@ -42,103 +42,82 @@ model Category {
   isArchived   Boolean  @default(false)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
-
   products Product[]
-} 
+}
 
 model Product {
   id         String @id @default(uuid())
   categoryId String
-
   slug        String  @unique
   name        String
   description String?
   price       Decimal
-
   imageUrl     String?
   isAvailable  Boolean @default(true)
   displayOrder Int     @default(0)
   isArchived   Boolean @default(false)
-
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
-
   category Category    @relation(fields: [categoryId], references: [id])
   items    OrderItem[]
 }
 
 model TimeSlot {
   id String @id @default(uuid())
-
   startTime DateTime
   endTime   DateTime
-
   maxOrders    Int
   isAvailable  Boolean @default(true)
   displayOrder Int     @default(0)
-
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
-
   orders Order[]
 }
 
 model OrderItem {
   id String @id @default(uuid())
-
   orderId   String
   productId String
-
   quantity Int
   price    Decimal
-
   order   Order   @relation(fields: [orderId], references: [id])
   product Product @relation(fields: [productId], references: [id])
 }
 
 model Order {
   id String @id @default(uuid())
-
   orderNumber String @unique
-
   customerName    String
   customerPhone   String
   deliveryAddress String?
-
   orderType OrderType
   status    OrderStatus @default(PENDING)
-
   paymentMethod PaymentMethod
   paymentStatus PaymentStatus @default(PENDING)
-
   totalAmount Decimal @default(0)
-
   timeSlotId String
   timeSlot   TimeSlot @relation(fields: [timeSlotId], references: [id])
-
   items   OrderItem[]
   payment Payment?
-
   estimatedReadyAt DateTime?
-
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 }
 
 model Payment {
   id String @id @default(uuid())
-
   orderId String @unique
   order   Order  @relation(fields: [orderId], references: [id])
-
   amount Decimal
-
   method PaymentMethod
   status PaymentStatus @default(PENDING)
-
   referenceNumber String?
   proofImageUrl   String?
-
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+}
+
+model OrderCounter {
+  id         String @id @default("default")
+  lastNumber Int    @default(0)
 }
