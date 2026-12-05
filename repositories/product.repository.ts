@@ -55,6 +55,63 @@ export const productRepository = {
     });
   },
 
+  /**
+   * Real database-level pagination: skip/take + filter flags translated
+   * into a Prisma `where` clause internally, with the matching count()
+   * run concurrently via Promise.all — same pattern as
+   * categoryRepository.findAllPaginated, extended for Product's extra
+   * filter dimensions (categoryId, isAvailable) on top of isArchived.
+   */
+  async findAllPaginated(params: {
+    skip: number;
+    take: number;
+    includeArchived: boolean;
+    includeUnavailable: boolean;
+    categoryId?: string;
+  }) {
+    const where: {
+      isArchived?: boolean;
+      isAvailable?: boolean;
+      categoryId?: string;
+    } = {};
+
+    if (!params.includeArchived) {
+      where.isArchived = false;
+    }
+
+    if (!params.includeUnavailable) {
+      where.isAvailable = true;
+    }
+
+    if (params.categoryId) {
+      where.categoryId = params.categoryId;
+    }
+
+    const [data, total] = await Promise.all([
+      prisma.product.findMany({
+        where,
+        orderBy: [
+          {
+            category: {
+              displayOrder: "asc",
+            },
+          },
+          {
+            displayOrder: "asc",
+          },
+        ],
+        include: {
+          category: true,
+        },
+        skip: params.skip,
+        take: params.take,
+      }),
+      prisma.product.count({ where }),
+    ]);
+
+    return { data, total };
+  },
+
   async findById(id: string) {
     return prisma.product.findUnique({
       where: {

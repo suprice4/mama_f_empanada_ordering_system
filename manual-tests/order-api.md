@@ -4,9 +4,7 @@ Base URL: `http://localhost:3000/api/orders`
 
 ## 1. Create order — PICKUP (success)
 ```bash
-curl -s -X POST http://localhost:3000/api/orders \
-  -H "Content-Type: application/json" \
-  -d '{
+curl -s -X POST http://localhost:3000/api/orders -H "Content-Type: application/json" -d '{
     "customerName": "Juan Dela Cruz",
     "customerPhone": "09171234567",
     "orderType": "PICKUP",
@@ -19,9 +17,7 @@ curl -s -X POST http://localhost:3000/api/orders \
 
 ## 2. Create order — DELIVERY (success, deliveryAddress required)
 ```bash
-curl -s -X POST http://localhost:3000/api/orders \
-  -H "Content-Type: application/json" \
-  -d '{
+curl -s -X POST http://localhost:3000/api/orders -H "Content-Type: application/json" -d '{
     "customerName": "Maria Santos",
     "customerPhone": "09181234567",
     "orderType": "DELIVERY",
@@ -35,9 +31,7 @@ curl -s -X POST http://localhost:3000/api/orders \
 
 ## 3. Validation failure — DELIVERY without deliveryAddress
 ```bash
-curl -s -X POST http://localhost:3000/api/orders \
-  -H "Content-Type: application/json" \
-  -d '{
+curl -s -X POST http://localhost:3000/api/orders -H "Content-Type: application/json" -d '{
     "customerName": "Maria Santos",
     "customerPhone": "09181234567",
     "orderType": "DELIVERY",
@@ -50,17 +44,13 @@ curl -s -X POST http://localhost:3000/api/orders \
 
 ## 4. Validation failure — missing required fields
 ```bash
-curl -s -X POST http://localhost:3000/api/orders \
-  -H "Content-Type: application/json" \
-  -d '{ "orderType": "PICKUP" }' | jq
+curl -s -X POST http://localhost:3000/api/orders -H "Content-Type: application/json" -d '{ "orderType": "PICKUP" }' | jq
 ```
 **Expected:** `400`, `success: false`.
 
 ## 5. 404 — nonexistent timeSlotId
 ```bash
-curl -s -X POST http://localhost:3000/api/orders \
-  -H "Content-Type: application/json" \
-  -d '{
+curl -s -X POST http://localhost:3000/api/orders -H "Content-Type: application/json" -d '{
     "customerName": "Test",
     "customerPhone": "09171234567",
     "orderType": "PICKUP",
@@ -73,9 +63,7 @@ curl -s -X POST http://localhost:3000/api/orders \
 
 ## 6. 404 — nonexistent productId
 ```bash
-curl -s -X POST http://localhost:3000/api/orders \
-  -H "Content-Type: application/json" \
-  -d '{
+curl -s -X POST http://localhost:3000/api/orders -H "Content-Type: application/json" -d '{
     "customerName": "Test",
     "customerPhone": "09171234567",
     "orderType": "PICKUP",
@@ -118,4 +106,4 @@ curl -s http://localhost:3000/api/orders/track/MFE-000123 | jq
 ```bash
 curl -s "http://localhost:3000/api/orders?page=1&limit=5&status=PENDING&orderType=PICKUP" | jq
 ```
-**Expected:** `success: true`, `data.data` only contains PENDING/PICKUP orders, `data.pagination` (or equivalent) reflects page/limit/total.
+**Expected:** `success: true`, `data.data` only contains PENDING/PICKUP orders, `data.pagination` (or equivalent) reflects page/limit/total.1

@@ -5,7 +5,7 @@ import {
   paginationQuerySchema,
   getPaginationParams,
   buildPaginatedResponse,
-} from "@/lib/pagination";
+} from "../lib/pagination";
 import {
   createCategorySchema,
   updateCategorySchema,

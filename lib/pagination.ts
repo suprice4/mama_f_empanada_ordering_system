@@ -7,13 +7,30 @@ export const paginationQuerySchema = z.object({
 
 export type PaginationQuery = z.infer<typeof paginationQuerySchema>;
 
-export function getPaginationParams(input: { page: number; limit: number }): {
+export const DEFAULT_PAGE = 1;
+export const DEFAULT_LIMIT = 20;
+
+/**
+ * Normalizes pagination input into everything a service needs:
+ * `skip`/`take` for the Prisma query, and the resolved `page`/`limit`
+ * for the response envelope. Callers may omit either value (e.g. an
+ * optional `?page=` query param), so defaults are applied here instead
+ * of being repeated in every service.
+ */
+export function getPaginationParams(input: { page?: number; limit?: number }): {
   skip: number;
   take: number;
+  page: number;
+  limit: number;
 } {
+  const page = input.page ?? DEFAULT_PAGE;
+  const limit = input.limit ?? DEFAULT_LIMIT;
+
   return {
-    skip: (input.page - 1) * input.limit,
-    take: input.limit,
+    skip: (page - 1) * limit,
+    take: limit,
+    page,
+    limit,
   };
 }
 
