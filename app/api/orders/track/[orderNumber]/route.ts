@@ -1,19 +1,30 @@
-import { z } from "zod";
 import { orderService } from "@/services/order.service";
+import { orderNumberParamSchema } from "@/validations/order.validation";
 import { successResponse } from "@/lib/api-response";
 import { handleApiError } from "@/lib/errors";
 
-const orderNumberParamSchema = z.object({
-  orderNumber: z.string().min(1),
-});
-
+// GET /api/orders/track/[orderNumber]
+//
+// PUBLIC and unauthenticated: a customer tracks an order with nothing but
+// the number on their receipt.
+//
+// Order numbers are sequential, so this endpoint must be assumed to be
+// enumerable — anyone can walk MFE-000001 upward. It therefore serves the
+// allow-listed public shape from getPublicOrderByOrderNumber, which never
+// contains customerName, customerPhone or deliveryAddress.
+//
+// Do not "improve" this to return the full order. For the admin view use
+// GET /api/orders/[id], which will be behind auth in task 5.
+//
+// TODO(task 5): rate-limit this route. A PII-free shape stops the data
+// leak, but enumeration can still be used to measure order volume.
 export async function GET(
   _request: Request,
-  { params }: { params: Promise<{ orderNumber: string }> }
+  { params }: { params: Promise<{ orderNumber: string }> },
 ) {
   try {
     const { orderNumber } = orderNumberParamSchema.parse(await params);
-    const order = await orderService.getOrderByOrderNumber(orderNumber);
+    const order = await orderService.getPublicOrderByOrderNumber(orderNumber);
     return successResponse(order);
   } catch (error) {
     return handleApiError(error);

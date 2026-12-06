@@ -8,6 +8,82 @@ import { getPaginationParams, buildPaginatedResponse } from "@/lib/pagination";
 import { createOrderSchema } from "@/validations/order.validation";
 import type { OrderStatus, OrderType } from "@/lib/generated/prisma/client";
 
+type OrderWithRelations = NonNullable<
+  Awaited<ReturnType<typeof orderRepository.findById>>
+>;
+
+/**
+ * Admin/internal order shape. Every Decimal (totalAmount, each item's
+ * price, the payment amount) is converted with toNumber at this response
+ * boundary, so a Prisma Decimal instance never reaches JSON.serialize —
+ * where it would come out as an object, not a number.
+ *
+ * No round2 here: these values were already rounded when the order was
+ * priced. round2 is only for multi-item sums.
+ */
+function toOrderResponse<
+  TItem extends { price: unknown },
+  TPayment extends { amount: unknown },
+  T extends {
+    totalAmount: unknown;
+    items: TItem[];
+    payment?: TPayment | null;
+  },
+>(order: T) {
+  const base = {
+    ...order,
+    totalAmount: toNumber(order.totalAmount),
+    items: order.items.map((item) => ({
+      ...item,
+      price: toNumber(item.price),
+    })),
+  };
+
+  // Only rewrite `payment` when the caller actually loaded it. The create
+  // path includes items and timeSlot but not payment, and spreading a
+  // `payment: null` onto that response would invent a field the POST
+  // response never had.
+  return order.payment
+    ? { ...base, payment: { ...order.payment, amount: toNumber(order.payment.amount) } }
+    : base;
+}
+
+/**
+ * PUBLIC tracking shape — the ONLY shape safe to serve unauthenticated.
+ *
+ * Order numbers are sequential (MFE-000001, MFE-000002, ...), so anyone
+ * can walk the range. This shape is therefore built by allow-list, never
+ * by deleting fields from the full order: customerName, customerPhone and
+ * deliveryAddress are never included, so a future schema field cannot
+ * leak in by accident.
+ *
+ * What a tracking page still needs is here — where the order stands, what
+ * was ordered, what it costs, and when to collect it.
+ */
+function toPublicOrderResponse(order: OrderWithRelations) {
+  return {
+    orderNumber: order.orderNumber,
+    status: order.status,
+    orderType: order.orderType,
+    paymentMethod: order.paymentMethod,
+    paymentStatus: order.paymentStatus,
+    totalAmount: toNumber(order.totalAmount),
+    estimatedReadyAt: order.estimatedReadyAt,
+    createdAt: order.createdAt,
+    timeSlot: order.timeSlot
+      ? {
+          startTime: order.timeSlot.startTime,
+          endTime: order.timeSlot.endTime,
+        }
+      : null,
+    items: order.items.map((item) => ({
+      name: item.product.name,
+      quantity: item.quantity,
+      price: toNumber(item.price),
+    })),
+  };
+}
+
 export const orderService = {
   /**
    * Creates an order atomically with respect to time-slot capacity.
@@ -31,8 +107,23 @@ export const orderService = {
   async createOrder(rawInput: unknown) {
     const input = createOrderSchema.parse(rawInput);
 
+    // Merge duplicate product lines BEFORE pricing. A client can send the
+    // same productId twice (e.g. the cart appended instead of incrementing).
+    // Left alone that produces two OrderItem rows for one product, so the
+    // receipt and the Telegram message double-list it. Merging first means
+    // one row per product, and the total is computed from the summed
+    // quantity rather than from two half-lines.
+    const mergedQuantities = new Map<string, number>();
+    for (const item of input.items) {
+      mergedQuantities.set(
+        item.productId,
+        (mergedQuantities.get(item.productId) ?? 0) + item.quantity,
+      );
+    }
+
     const itemsWithPricing = await Promise.all(
-      input.items.map(async (item) => {
+      [...mergedQuantities].map(async ([productId, quantity]) => {
+        const item = { productId, quantity };
         const product = await productService.getProductById(item.productId);
 
         if (!product.isAvailable) {
@@ -96,7 +187,7 @@ export const orderService = {
       );
     });
 
-    return order;
+    return toOrderResponse(order);
   },
 
   /**
@@ -120,7 +211,12 @@ export const orderService = {
       status: filters.status,
       orderType: filters.orderType,
     });
-    return buildPaginatedResponse(data, total, page, limit);
+    return buildPaginatedResponse(
+      data.map(toOrderResponse),
+      total,
+      page,
+      limit,
+    );
   },
 
   async getOrderById(id: string) {
@@ -128,14 +224,31 @@ export const orderService = {
     if (!order) {
       throw new NotFoundError("Order not found");
     }
-    return order;
+    return toOrderResponse(order);
   },
 
+  /**
+   * Full order, including customer PII. Admin/internal only — do NOT wire
+   * this to an unauthenticated route. Public tracking must use
+   * getPublicOrderByOrderNumber instead.
+   */
   async getOrderByOrderNumber(orderNumber: string) {
     const order = await orderRepository.findByOrderNumber(orderNumber);
     if (!order) {
       throw new NotFoundError("Order not found");
     }
-    return order;
+    return toOrderResponse(order);
+  },
+
+  /**
+   * Backs the public tracking endpoint. Returns the PII-free shape, so
+   * walking the sequential order numbers yields no customer data.
+   */
+  async getPublicOrderByOrderNumber(orderNumber: string) {
+    const order = await orderRepository.findByOrderNumber(orderNumber);
+    if (!order) {
+      throw new NotFoundError("Order not found");
+    }
+    return toPublicOrderResponse(order);
   },
 };

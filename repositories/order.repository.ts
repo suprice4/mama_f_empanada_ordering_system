@@ -1,6 +1,5 @@
 import { prisma } from "@/lib/prisma";
 import type {
-  Order,
   OrderStatus,
   OrderType,
   PaymentMethod,
@@ -80,7 +79,9 @@ export const orderRepository = {
       items: { productId: string; quantity: number; price: number }[];
     },
     tx?: PrismaTransactionClient
-  ): Promise<Order> {
+  ) {
+    // No explicit return type: the annotation `Promise<Order>` would discard
+    // the `include` below, leaving callers unable to see items/timeSlot.
     const client = tx ?? prisma;
     return client.order.create({
       data: {
@@ -101,7 +102,7 @@ export const orderRepository = {
         },
       },
       include: {
-        items: true,
+        items: { include: { product: { select: { name: true } } } },
         timeSlot: true,
       },
     });
@@ -127,7 +128,11 @@ export const orderRepository = {
         orderBy: { createdAt: "desc" },
         skip: params.skip,
         take: params.take,
-        include: { items: true, timeSlot: true, payment: true },
+        include: {
+          items: { include: { product: { select: { name: true } } } },
+          timeSlot: true,
+          payment: true,
+        },
       }),
       prisma.order.count({ where }),
     ]);
@@ -135,17 +140,25 @@ export const orderRepository = {
     return { data, total };
   },
 
-  async findById(id: string): Promise<Order | null> {
+  async findById(id: string) {
     return prisma.order.findUnique({
       where: { id },
-      include: { items: true, timeSlot: true, payment: true },
+      include: {
+        items: { include: { product: { select: { name: true } } } },
+        timeSlot: true,
+        payment: true,
+      },
     });
   },
 
-  async findByOrderNumber(orderNumber: string): Promise<Order | null> {
+  async findByOrderNumber(orderNumber: string) {
     return prisma.order.findUnique({
       where: { orderNumber },
-      include: { items: true, timeSlot: true, payment: true },
+      include: {
+        items: { include: { product: { select: { name: true } } } },
+        timeSlot: true,
+        payment: true,
+      },
     });
   },
 };

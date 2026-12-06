@@ -96,14 +96,109 @@ curl -s http://localhost:3000/api/orders/<ORDER_ID> | jq
 ```
 **Expected:** `success: true`, full order with `items`, `timeSlot`.
 
-## 10. Fetch by order number
+## 10. Public tracking by order number — PII-free shape
 ```bash
 curl -s http://localhost:3000/api/orders/track/MFE-000123 | jq
 ```
-**Expected:** same order as above.
+**Expected:** `success: true`, and a *deliberately reduced* shape — **not**
+the same order as case 9. Exactly these keys:
+
+`orderNumber, status, orderType, paymentMethod, paymentStatus, totalAmount,
+estimatedReadyAt, createdAt, timeSlot {startTime,endTime}, items [{name,quantity,price}]`
+
+**There must be no `customerName`, `customerPhone` or `deliveryAddress`.**
+Order numbers are sequential, so this endpoint is enumerable by anyone; it is
+built as an allow-list so a future schema field cannot leak in by accident.
+
+Case-insensitive — a customer typing their receipt in lowercase still works:
+```bash
+curl -s http://localhost:3000/api/orders/track/mfe-000123 | jq
+```
+**Expected:** `200`, `orderNumber` normalized back to `MFE-000123`.
 
 ## 11. List with filters and pagination
 ```bash
 curl -s "http://localhost:3000/api/orders?page=1&limit=5&status=PENDING&orderType=PICKUP" | jq
 ```
 **Expected:** `success: true`, `data.data` only contains PENDING/PICKUP orders, `data.pagination` (or equivalent) reflects page/limit/total.1
+
+---
+
+## 12. Tracking — malformed order number (expect 400)
+```bash
+curl -s -w "
+[%{http_code}]
+" http://localhost:3000/api/orders/track/MFE-1
+curl -s -w "
+[%{http_code}]
+" http://localhost:3000/api/orders/track/haxx
+```
+**Expected:** `400`, `orderNumber: orderNumber must look like MFE-000001`.
+Obvious junk never reaches the database as a lookup.
+
+## 13. Tracking — well-formed but unknown (expect 404)
+```bash
+curl -s -w "
+[%{http_code}]
+" http://localhost:3000/api/orders/track/MFE-999999
+```
+**Expected:** `404`, `Order not found`.
+
+## 14. Enumeration check — no PII anywhere in the range
+Walk the sequential numbers the way an attacker would and grep the responses:
+```bash
+for n in 000001 000002 000003 000004 000005; do curl -s "http://localhost:3000/api/orders/track/MFE-$n" | grep -o "customerName\|customerPhone\|deliveryAddress"; done
+```
+**Expected:** **no output at all.** Any hit is a regression of the leak this
+task closed.
+
+(Git Bash. In PowerShell: `1..5 | % { curl -s "http://localhost:3000/api/orders/track/MFE-$($_.ToString('000000'))" | Select-String "customerName|customerPhone|deliveryAddress" }`)
+
+## 15. Duplicate product lines are merged before pricing
+Send the same `productId` twice in one order:
+```bash
+curl -X POST http://localhost:3000/api/orders -H "Content-Type: application/json" -d "{\"customerName\":\"Merge Test\",\"customerPhone\":\"09170000000\",\"orderType\":\"PICKUP\",\"timeSlotId\":\"<SLOT_ID>\",\"paymentMethod\":\"COD\",\"items\":[{\"productId\":\"<PRODUCT_ID>\",\"quantity\":2},{\"productId\":\"<PRODUCT_ID>\",\"quantity\":3}]}"
+```
+**Expected:** `201` with **one** item, `quantity: 5` — not two lines of 2 and 3.
+`totalAmount` equals `price * 5`. Without merging the receipt and the Telegram
+message would double-list the same product.
+
+## 16. Money is a JSON number, never a Decimal object
+```bash
+curl -s "http://localhost:3000/api/orders?limit=5" | jq ".data.data[] | {totalAmount, prices: [.items[].price], payment: .payment.amount}"
+```
+**Expected:** every value a bare number (`2700`, `450`), never an object like
+`{"d":[2700],"e":3,"s":1}`. Covers `totalAmount`, each item `price`, and
+`payment.amount`, on create, fetch-by-id, list and tracking alike.
+
+## 17. Admin list is NOT yet protected
+```bash
+curl -s "http://localhost:3000/api/orders?limit=1" | jq ".data.data[0] | {customerName, customerPhone, deliveryAddress}"
+```
+**Expected:** the real values — this route intentionally still returns full
+customer PII, because it is the admin view.
+
+> **TODO(task 5):** `GET /api/orders` is unauthenticated right now and exposes
+> every customer's name, phone and address. It must go behind Supabase Auth
+> before any deploy. `POST /api/orders` needs rate limiting for the same
+> reason. The route file carries matching TODO comments.
+
+---
+
+## Service-layer check
+
+All of the above (plus the merge arithmetic and the PII allow-list) is
+asserted without the HTTP layer by:
+
+```bash
+npx tsx scripts/verify-order-shaping.ts
+```
+
+It creates one real order (merging can only be tested by placing one) and
+deletes it again at the end.
+
+The separate time-slot capacity / overbooking guarantee is covered by:
+
+```bash
+npx tsx scripts/verify-order-service.ts
+```
