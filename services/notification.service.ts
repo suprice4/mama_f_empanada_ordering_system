@@ -1,0 +1,242 @@
+import { orderService } from "@/services/order.service";
+import { allowedNextStatuses } from "@/lib/order-status";
+import {
+  sendMessage,
+  editMessage,
+  escapeHtml,
+  isTelegramConfigured,
+  type InlineKeyboardButton,
+} from "@/lib/telegram";
+import {
+  encodeStatusCallback,
+  encodeVerifyPaymentCallback,
+  encodeRejectPaymentCallback,
+  STATUS_BUTTON_LABEL,
+} from "@/lib/telegram-callback";
+import type { OrderStatus } from "@/lib/generated/prisma/client";
+
+/**
+ * Telegram notifications for the shop owner. This is effectively her admin
+ * screen: the message carries every detail she needs, and the buttons are
+ * how she verifies GCash payments and advances the order.
+ *
+ * The shop is in the Philippines but the server may run anywhere, so every
+ * time is rendered in Asia/Manila explicitly. A UTC timestamp on a pickup
+ * slot would be eight hours wrong and look plausible.
+ */
+const SHOP_TIME_ZONE = "Asia/Manila";
+
+type OrderForMessage = Awaited<ReturnType<typeof orderService.getOrderById>>;
+
+function formatPeso(amount: number): string {
+  return `₱${amount.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+function formatSlot(start: Date, end: Date): string {
+  const day = start.toLocaleDateString("en-PH", {
+    timeZone: SHOP_TIME_ZONE,
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+  });
+  const time = (d: Date) =>
+    d.toLocaleTimeString("en-PH", {
+      timeZone: SHOP_TIME_ZONE,
+      hour: "numeric",
+      minute: "2-digit",
+      hour12: true,
+    });
+  return `${day}, ${time(start)} – ${time(end)}`;
+}
+
+const STATUS_TEXT: Record<OrderStatus, string> = {
+  PENDING: "Pending",
+  AWAITING_PAYMENT_VERIFICATION: "Awaiting payment verification",
+  CONFIRMED: "Confirmed",
+  PREPARING: "Preparing",
+  READY_FOR_PICKUP: "Ready for pickup",
+  OUT_FOR_DELIVERY: "Out for delivery",
+  COMPLETED: "Completed",
+  CANCELLED: "Cancelled",
+};
+
+/**
+ * Builds the message body.
+ *
+ * Every interpolated customer value goes through escapeHtml: a name or
+ * address containing &, < or > would make Telegram reject the whole
+ * message as malformed HTML, losing the notification entirely.
+ */
+export function buildOrderMessage(order: OrderForMessage): string {
+  const lines: string[] = [];
+
+  lines.push(`<b>${escapeHtml(order.orderNumber)}</b> — ${STATUS_TEXT[order.status]}`);
+  lines.push("");
+
+  lines.push(`<b>${escapeHtml(order.customerName)}</b>`);
+  lines.push(`📞 ${escapeHtml(order.customerPhone)}`);
+
+  if (order.orderType === "DELIVERY") {
+    lines.push(`🛵 <b>Delivery</b>`);
+    lines.push(`📍 ${escapeHtml(order.deliveryAddress ?? "(no address given)")}`);
+  } else {
+    lines.push(`🏠 <b>Pickup</b>`);
+  }
+
+  if (order.timeSlot) {
+    lines.push(`🕒 ${escapeHtml(formatSlot(order.timeSlot.startTime, order.timeSlot.endTime))}`);
+  }
+
+  lines.push("");
+  lines.push("<b>Order</b>");
+  for (const item of order.items) {
+    const name = escapeHtml(item.product?.name ?? "(unknown item)");
+    lines.push(`• ${item.quantity} × ${name} — ${formatPeso(item.price * item.quantity)}`);
+  }
+  lines.push(`<b>Total: ${formatPeso(order.totalAmount)}</b>`);
+
+  lines.push("");
+  if (order.paymentMethod === "GCASH") {
+    lines.push(`💳 <b>GCash</b> — ${STATUS_TEXT_PAYMENT[order.paymentStatus]}`);
+    const reference = order.payment?.referenceNumber;
+    if (reference) {
+      // <code> makes it tappable-to-copy in Telegram, so she can paste it
+      // straight into the GCash app to check.
+      lines.push(`Reference: <code>${escapeHtml(reference)}</code>`);
+    } else {
+      lines.push("<i>No reference submitted yet.</i>");
+    }
+    if (order.payment?.proofImageUrl) {
+      lines.push(`<a href="${escapeHtml(order.payment.proofImageUrl)}">Screenshot</a>`);
+    }
+    if (order.payment?.rejectionReason) {
+      lines.push(`Last rejection: ${escapeHtml(order.payment.rejectionReason)}`);
+    }
+  } else {
+    lines.push("💵 <b>Cash on delivery</b>");
+  }
+
+  return lines.join("\n");
+}
+
+const STATUS_TEXT_PAYMENT: Record<string, string> = {
+  PENDING: "not yet verified",
+  VERIFIED: "verified ✅",
+  REJECTED: "rejected ❌",
+};
+
+/**
+ * Builds the inline keyboard.
+ *
+ * Derived from allowedNextStatuses, so the bot can never offer a move the
+ * service would then reject — the two cannot drift apart.
+ *
+ * Two statuses are excluded even when legal, because they are not hers to
+ * make:
+ *   - AWAITING_PAYMENT_VERIFICATION happens when the CUSTOMER submits a
+ *     reference.
+ *   - PENDING is reached by rejecting a payment, which has its own button.
+ */
+export function buildOrderButtons(order: OrderForMessage): InlineKeyboardButton[][] {
+  const rows: InlineKeyboardButton[][] = [];
+
+  const awaitingVerification =
+    order.paymentMethod === "GCASH" &&
+    order.status === "AWAITING_PAYMENT_VERIFICATION" &&
+    Boolean(order.payment?.referenceNumber);
+
+  if (awaitingVerification) {
+    rows.push([
+      { text: "✅ Verify payment", callback_data: encodeVerifyPaymentCallback(order.id) },
+    ]);
+    // Two specific reasons rather than a bare "Reject": the reason is shown
+    // to the customer, and "reference not found" versus "wrong amount" tells
+    // them what to actually fix.
+    rows.push([
+      { text: "❌ Not found", callback_data: encodeRejectPaymentCallback(order.id, "n") },
+      { text: "❌ Wrong amount", callback_data: encodeRejectPaymentCallback(order.id, "a") },
+    ]);
+  }
+
+  const customerDriven: OrderStatus[] = ["AWAITING_PAYMENT_VERIFICATION", "PENDING"];
+  const next = allowedNextStatuses(order.status, order.orderType, order.paymentMethod)
+    .filter((status) => !customerDriven.includes(status))
+    .filter((status) => status !== "CANCELLED");
+
+  if (next.length > 0) {
+    rows.push(
+      next.map((status) => ({
+        text: STATUS_BUTTON_LABEL[status],
+        callback_data: encodeStatusCallback(order.id, status),
+      })),
+    );
+  }
+
+  // Cancel sits on its own row so it is not tapped by accident next to a
+  // routine "Preparing".
+  const canCancel = allowedNextStatuses(order.status, order.orderType, order.paymentMethod).includes("CANCELLED");
+  if (canCancel) {
+    rows.push([
+      { text: "🚫 Cancel order", callback_data: encodeStatusCallback(order.id, "CANCELLED") },
+    ]);
+  }
+
+  return rows;
+}
+
+export const notificationService = {
+  /**
+   * Announces a new order.
+   *
+   * Returns a result instead of throwing, and is intended to be called
+   * from `after()` so it runs once the customer already has their
+   * response. A notification problem must never surface as a failed order.
+   */
+  async notifyNewOrder(orderId: string): Promise<{ ok: boolean; error?: string }> {
+    if (!isTelegramConfigured()) {
+      // Normal in dev and in the verification scripts: no token, no noise.
+      return { ok: false, error: "Telegram is not configured" };
+    }
+
+    try {
+      const order = await orderService.getOrderById(orderId);
+      const result = await sendMessage({
+        text: `🆕 <b>New order</b>\n\n${buildOrderMessage(order)}`,
+        buttons: buildOrderButtons(order),
+      });
+      return result.ok ? { ok: true } : { ok: false, error: result.error };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.error("notifyNewOrder failed:", message);
+      return { ok: false, error: message };
+    }
+  },
+
+  /**
+   * Rewrites an existing message after a button press, so the text and the
+   * buttons match the order's new state rather than offering a move that is
+   * no longer legal.
+   */
+  async refreshOrderMessage(options: {
+    orderId: string;
+    chatId: string | number;
+    messageId: number;
+    prefix?: string;
+  }): Promise<{ ok: boolean; error?: string }> {
+    try {
+      const order = await orderService.getOrderById(options.orderId);
+      const prefix = options.prefix ? `${options.prefix}\n\n` : "";
+      const result = await editMessage({
+        chatId: options.chatId,
+        messageId: options.messageId,
+        text: `${prefix}${buildOrderMessage(order)}`,
+        buttons: buildOrderButtons(order),
+      });
+      return result.ok ? { ok: true } : { ok: false, error: result.error };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.error("refreshOrderMessage failed:", message);
+      return { ok: false, error: message };
+    }
+  },
+};
