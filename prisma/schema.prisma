@@ -72,6 +72,11 @@ model TimeSlot {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   orders Order[]
+
+  // One slot per exact window. Slots are one-off dated windows (not
+  // recurring times of day), so the same 2-3pm window on two different
+  // days is still two distinct rows and does not collide.
+  @@unique([startTime, endTime])
 }
 
 model OrderItem {
