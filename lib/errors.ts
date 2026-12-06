@@ -37,6 +37,27 @@ export class ConflictError extends AppError {
 }
 
 /**
+ * 429. Carries the seconds until the window resets so handleApiError can
+ * emit a Retry-After header.
+ *
+ * Defined here rather than in lib/rate-limit.ts on purpose: handleApiError
+ * below needs to recognise it, and importing from rate-limit.ts would make
+ * errors.ts <-> rate-limit.ts circular.
+ */
+export class RateLimitError extends AppError {
+  public readonly retryAfterSeconds: number;
+
+  constructor(retryAfterSeconds: number) {
+    super(
+      `Too many requests. Try again in ${retryAfterSeconds} second(s).`,
+      "RATE_LIMITED",
+      429,
+    );
+    this.retryAfterSeconds = retryAfterSeconds;
+  }
+}
+
+/**
  * Shared error handler. Every route handler should funnel caught errors
  * through this instead of building its own error response.
  *
@@ -64,6 +85,14 @@ export function handleApiError(error: unknown) {
       .map((issue) => `${issue.path.join(".") || "value"}: ${issue.message}`)
       .join("; ");
     return errorResponse(message, "VALIDATION_ERROR", 400);
+  }
+
+  // Rate limiting: a 429 without Retry-After leaves a well-behaved client
+  // guessing. Checked before AppError since it is a subclass.
+  if (error instanceof RateLimitError) {
+    return errorResponse(error.message, error.code, error.status, {
+      "Retry-After": String(error.retryAfterSeconds),
+    });
   }
 
   // Custom application errors thrown from the service layer

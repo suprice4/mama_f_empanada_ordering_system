@@ -3,6 +3,7 @@ import { orderService } from "@/services/order.service";
 import { orderQuerySchema } from "@/validations/order.validation";
 import { successResponse } from "@/lib/api-response";
 import { handleApiError } from "@/lib/errors";
+import { consumeRateLimit } from "@/lib/rate-limit";
 
 // GET /api/orders
 //
@@ -24,11 +25,13 @@ export async function GET(request: NextRequest) {
 
 // POST /api/orders
 //
-// TODO(task 5): rate-limit. Public order creation is unauthenticated by
-// design (no customer accounts), which also makes it the easiest route to
-// abuse.
+// PUBLIC and unauthenticated by design — there are no customer accounts.
+// Rate-limited per client because it is the easiest route to abuse: each
+// call writes several rows and books time-slot capacity.
 export async function POST(request: NextRequest) {
   try {
+    await consumeRateLimit(request, "createOrder");
+
     const body = await request.json();
     const order = await orderService.createOrder(body);
     return successResponse(order, 201);

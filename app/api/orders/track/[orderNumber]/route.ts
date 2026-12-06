@@ -2,6 +2,7 @@ import { orderService } from "@/services/order.service";
 import { orderNumberParamSchema } from "@/validations/order.validation";
 import { successResponse } from "@/lib/api-response";
 import { handleApiError } from "@/lib/errors";
+import { consumeRateLimit } from "@/lib/rate-limit";
 
 // GET /api/orders/track/[orderNumber]
 //
@@ -16,13 +17,15 @@ import { handleApiError } from "@/lib/errors";
 // Do not "improve" this to return the full order. For the admin view use
 // GET /api/orders/[id], which will be behind auth in task 5.
 //
-// TODO(task 5): rate-limit this route. A PII-free shape stops the data
-// leak, but enumeration can still be used to measure order volume.
+// Rate-limited: the PII-free shape stops the data leak, but sequential
+// order numbers still make bulk enumeration a way to measure order volume.
 export async function GET(
-  _request: Request,
+  request: Request,
   { params }: { params: Promise<{ orderNumber: string }> },
 ) {
   try {
+    await consumeRateLimit(request, "trackOrder");
+
     const { orderNumber } = orderNumberParamSchema.parse(await params);
     const order = await orderService.getPublicOrderByOrderNumber(orderNumber);
     return successResponse(order);

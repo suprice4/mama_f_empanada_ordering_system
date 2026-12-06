@@ -177,6 +177,26 @@ model PaymentAttempt {
   @@index([paymentId])
 }
 
+/**
+ * Fixed-window rate limiting for the public, unauthenticated routes.
+ *
+ * Lives in Postgres rather than process memory because the deploy target
+ * is serverless: each instance has its own memory and cold starts wipe it,
+ * so an in-memory counter is effectively unenforced in production.
+ *
+ * `key` is a SHA-256 of the client IP plus the route, never the raw IP —
+ * the limiter needs to recognise a repeat caller, not to know who they
+ * are, so there is no reason to store an address.
+ */
+model RateLimit {
+  key         String   @id
+  windowStart DateTime
+  count       Int      @default(0)
+
+  // Stale windows are swept periodically; see lib/rate-limit.ts.
+  @@index([windowStart])
+}
+
 model OrderCounter {
   id         String @id @default("default")
   lastNumber Int    @default(0)

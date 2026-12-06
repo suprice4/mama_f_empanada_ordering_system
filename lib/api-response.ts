@@ -25,9 +25,14 @@ export function successResponse<T>(data: T, status = 200) {
  * Prefer calling this via handleApiError() in lib/errors.ts rather than
  * constructing error responses by hand in route handlers.
  */
-export function errorResponse(message: string, code: string, status: number) {
+export function errorResponse(
+  message: string,
+  code: string,
+  status: number,
+  headers?: Record<string, string>,
+) {
   return NextResponse.json<ApiErrorBody>(
     { success: false, error: { message, code } },
-    { status },
+    { status, headers },
   );
 }
