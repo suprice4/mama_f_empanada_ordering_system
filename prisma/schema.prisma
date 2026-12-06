@@ -107,6 +107,13 @@ model Order {
   estimatedReadyAt DateTime?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  // status: the admin list filters on it; createdAt: every list is ordered
+  // by it; timeSlotId: the capacity count in createOrder runs on it inside
+  // the row lock, so it is the hottest read in the system.
+  @@index([status])
+  @@index([createdAt])
+  @@index([timeSlotId])
 }
 
 model Payment {
@@ -116,10 +123,58 @@ model Payment {
   amount Decimal
   method PaymentMethod
   status PaymentStatus @default(PENDING)
-  referenceNumber String?
+
+  // The reference the customer is CURRENTLY claiming, and unique across all
+  // payments so one GCash reference cannot cover two orders. Nullable
+  // because COD orders never have one, and Postgres treats NULLs as
+  // distinct, so any number of COD payments coexist here.
+  //
+  // A rejected reference is replaced on resubmission, which deliberately
+  // frees it again: if a customer mistyped someone else's reference, the
+  // rightful order must still be able to claim it. The full history of what
+  // was tried lives in PaymentAttempt.
+  referenceNumber String? @unique
   proofImageUrl   String?
+
+  // Why the latest attempt was rejected, shown to the customer so a
+  // resubmission can actually fix the problem. Denormalized from the most
+  // recent PaymentAttempt, the same way `status` and `referenceNumber`
+  // track the current state rather than the history.
+  rejectionReason String?
+
+  attempts PaymentAttempt[]
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+}
+
+/**
+ * One row per reference number the customer submits — the audit trail
+ * behind Payment's current-state fields.
+ *
+ * Needed because Payment is 1:1 with Order and holds a single
+ * referenceNumber, so a resubmission overwrites the rejected one. Without
+ * this table there would be no record of what was tried, which is exactly
+ * what a payment dispute turns on.
+ *
+ * referenceNumber is NOT unique here: the same wrong number may genuinely
+ * be submitted twice, and that repetition is itself worth recording.
+ */
+model PaymentAttempt {
+  id String @id @default(uuid())
+  paymentId String
+  payment   Payment @relation(fields: [paymentId], references: [id])
+
+  referenceNumber String
+  proofImageUrl   String?
+
+  status          PaymentStatus @default(PENDING)
+  rejectionReason String?
+  reviewedAt      DateTime?
+
+  createdAt DateTime @default(now())
+
+  @@index([paymentId])
 }
 
 model OrderCounter {

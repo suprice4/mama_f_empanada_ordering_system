@@ -1,11 +1,19 @@
 import { prisma } from "@/lib/prisma";
 import { orderRepository } from "@/repositories/order.repository";
+import {
+  paymentRepository,
+  orderStatusRepository,
+} from "@/repositories/payment.repository";
+import { assertTransition, allowedNextStatuses } from "@/lib/order-status";
 import { productService } from "@/services/product.service";
 import { generateOrderNumber } from "@/lib/order-number";
 import { toNumber, round2 } from "@/lib/money";
 import { NotFoundError, ValidationError, ConflictError } from "@/lib/errors";
 import { getPaginationParams, buildPaginatedResponse } from "@/lib/pagination";
-import { createOrderSchema } from "@/validations/order.validation";
+import {
+  createOrderSchema,
+  updateOrderStatusSchema,
+} from "@/validations/order.validation";
 import type { OrderStatus, OrderType } from "@/lib/generated/prisma/client";
 
 type OrderWithRelations = NonNullable<
@@ -171,7 +179,7 @@ export const orderService = {
 
       const orderNumber = await generateOrderNumber();
 
-      return orderRepository.createOrderWithItems(
+      const createdOrder = await orderRepository.createOrderWithItems(
         {
           orderNumber,
           customerName: input.customerName,
@@ -185,6 +193,22 @@ export const orderService = {
         },
         tx
       );
+
+      // Every order gets its Payment row here, in the same transaction, so
+      // an order can never exist without one — the GCash flow would
+      // otherwise have to create it lazily and handle the missing case on
+      // every read. COD rows simply stay PENDING until collection, with a
+      // null referenceNumber.
+      await paymentRepository.createForOrder(
+        {
+          orderId: createdOrder.id,
+          amount: totalAmount,
+          method: input.paymentMethod,
+        },
+        tx
+      );
+
+      return createdOrder;
     });
 
     return toOrderResponse(order);
@@ -238,6 +262,58 @@ export const orderService = {
       throw new NotFoundError("Order not found");
     }
     return toOrderResponse(order);
+  },
+
+  /**
+   * Admin status change. The destination is validated as a real status by
+   * Zod; whether the move is LEGAL is decided by lib/order-status.ts,
+   * which needs the order's current status, type and payment method.
+   *
+   * Payment-driven moves (verify / reject) do NOT come through here —
+   * they live in paymentService, which updates the payment and the order
+   * together in one transaction.
+   *
+   * TODO(task 5): ADMIN ONLY.
+   */
+  async updateOrderStatus(id: string, rawInput: unknown) {
+    const { status } = updateOrderStatusSchema.parse(rawInput);
+
+    const order = await orderRepository.findById(id);
+    if (!order) {
+      throw new NotFoundError("Order not found");
+    }
+
+    assertTransition({
+      from: order.status,
+      to: status,
+      orderType: order.orderType,
+      paymentMethod: order.paymentMethod,
+    });
+
+    const updated = await orderStatusRepository.updateStatus(id, { status });
+    return toOrderResponse(updated);
+  },
+
+  /**
+   * Which statuses this order could move to right now. Task 4's Telegram
+   * buttons are built from this, so the bot cannot offer a move that
+   * updateOrderStatus would then reject.
+   */
+  async getAllowedNextStatuses(id: string) {
+    const order = await orderRepository.findById(id);
+    if (!order) {
+      throw new NotFoundError("Order not found");
+    }
+
+    return {
+      orderNumber: order.orderNumber,
+      status: order.status,
+      allowedNextStatuses: allowedNextStatuses(
+        order.status,
+        order.orderType,
+        order.paymentMethod,
+      ),
+    };
   },
 
   /**

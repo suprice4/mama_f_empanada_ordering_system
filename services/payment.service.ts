@@ -1,0 +1,287 @@
+import { prisma } from "@/lib/prisma";
+import { orderRepository } from "@/repositories/order.repository";
+import {
+  paymentRepository,
+  orderStatusRepository,
+} from "@/repositories/payment.repository";
+import { assertTransition } from "@/lib/order-status";
+import { toNumber } from "@/lib/money";
+import {
+  NotFoundError,
+  ValidationError,
+  ConflictError,
+} from "@/lib/errors";
+import {
+  submitPaymentReferenceSchema,
+  rejectPaymentSchema,
+} from "@/validations/order.validation";
+
+/**
+ * GCash payment flow. There is no payment gateway: the customer pays via
+ * QR, submits the reference number here, and the shop owner verifies or
+ * rejects it from Telegram (task 4).
+ *
+ *   PENDING ──submitReference──> AWAITING_PAYMENT_VERIFICATION
+ *                                   │
+ *                      verify ──────┼──> CONFIRMED   (payment VERIFIED)
+ *                                   │
+ *                      reject ──────┴──> PENDING     (payment REJECTED)
+ *                                          │
+ *                                          └─ customer may resubmit
+ *
+ * Rejection returns the order to PENDING rather than cancelling it,
+ * because the overwhelmingly common cause is a mistyped reference. An
+ * order that genuinely must die is cancelled explicitly instead, via
+ * orderService.updateOrderStatus.
+ */
+export const paymentService = {
+  /**
+   * Loads an order with its payment, or throws. Used by all three flows.
+   */
+  async getPaymentForOrder(orderId: string) {
+    const order = await orderRepository.findById(orderId);
+    if (!order) {
+      throw new NotFoundError("Order not found");
+    }
+
+    const payment = await paymentRepository.findByOrderId(orderId);
+    if (!payment) {
+      // Orders created since task 3 always have one (same transaction).
+      // An order from before that migration will not.
+      throw new NotFoundError("This order has no payment record");
+    }
+
+    return { order, payment };
+  },
+
+  /**
+   * CUSTOMER action: submit (or resubmit) the GCash reference number.
+   *
+   * Allowed from PENDING only. A reference already awaiting verification
+   * must be verified or rejected first — otherwise a customer could swap
+   * the number out from under the owner mid-review.
+   */
+  async submitReference(orderId: string, rawInput: unknown) {
+    const input = submitPaymentReferenceSchema.parse(rawInput);
+    const { order, payment } = await this.getPaymentForOrder(orderId);
+
+    if (order.paymentMethod !== "GCASH") {
+      throw new ValidationError(
+        "Only GCASH orders take a payment reference; this order is COD",
+      );
+    }
+
+    // assertTransition also rejects terminal statuses and the
+    // already-awaiting case, with the reason spelled out.
+    assertTransition({
+      from: order.status,
+      to: "AWAITING_PAYMENT_VERIFICATION",
+      orderType: order.orderType,
+      paymentMethod: order.paymentMethod,
+    });
+
+    // Friendly pre-check in front of @unique(Payment.referenceNumber).
+    // The constraint is still the real guard against a concurrent claim.
+    const clash = await paymentRepository.findByReferenceNumber(
+      input.referenceNumber,
+    );
+    if (clash && clash.orderId !== orderId) {
+      throw new ConflictError(
+        "That payment reference is already being used for another order",
+      );
+    }
+
+    const updated = await prisma.$transaction(async (tx) => {
+      // The attempt row is the permanent record of what was submitted;
+      // the Payment fields below are only ever the CURRENT claim.
+      await paymentRepository.createAttempt(
+        {
+          paymentId: payment.id,
+          referenceNumber: input.referenceNumber,
+          proofImageUrl: input.proofImageUrl,
+        },
+        tx,
+      );
+
+      await paymentRepository.update(
+        payment.id,
+        {
+          referenceNumber: input.referenceNumber,
+          proofImageUrl: input.proofImageUrl ?? null,
+          status: "PENDING",
+          // Clear any previous rejection: this is a fresh claim, and a
+          // stale reason shown next to a pending reference is confusing.
+          rejectionReason: null,
+        },
+        tx,
+      );
+
+      return orderStatusRepository.updateStatus(
+        orderId,
+        { status: "AWAITING_PAYMENT_VERIFICATION", paymentStatus: "PENDING" },
+        tx,
+      );
+    });
+
+    return toPaymentFlowResponse(updated);
+  },
+
+  /**
+   * ADMIN action: the owner found the payment in her GCash and accepts it.
+   * TODO(task 5): ADMIN ONLY.
+   */
+  async verify(orderId: string) {
+    const { order, payment } = await this.getPaymentForOrder(orderId);
+
+    if (order.paymentMethod !== "GCASH") {
+      throw new ValidationError("Only GCASH payments need verification");
+    }
+    if (!payment.referenceNumber) {
+      throw new ValidationError(
+        "No payment reference has been submitted for this order yet",
+      );
+    }
+    if (payment.status === "VERIFIED") {
+      throw new ConflictError("This payment has already been verified");
+    }
+
+    assertTransition({
+      from: order.status,
+      to: "CONFIRMED",
+      orderType: order.orderType,
+      paymentMethod: order.paymentMethod,
+    });
+
+    const updated = await prisma.$transaction(async (tx) => {
+      const latest = await paymentRepository.findLatestAttempt(payment.id, tx);
+      if (latest) {
+        await paymentRepository.reviewAttempt(
+          latest.id,
+          { status: "VERIFIED", rejectionReason: null },
+          tx,
+        );
+      }
+
+      await paymentRepository.update(payment.id, { status: "VERIFIED" }, tx);
+
+      return orderStatusRepository.updateStatus(
+        orderId,
+        { status: "CONFIRMED", paymentStatus: "VERIFIED" },
+        tx,
+      );
+    });
+
+    return toPaymentFlowResponse(updated);
+  },
+
+  /**
+   * ADMIN action: the reference does not match anything she received.
+   *
+   * Sends the order back to PENDING so the customer can resubmit, and
+   * CLEARS Payment.referenceNumber. Clearing matters: the number stays in
+   * the attempt history, but releasing it from the unique index means a
+   * customer who mistyped someone else's reference has not permanently
+   * locked that number away from its rightful order.
+   *
+   * TODO(task 5): ADMIN ONLY.
+   */
+  async reject(orderId: string, rawInput: unknown = {}) {
+    const input = rejectPaymentSchema.parse(rawInput ?? {});
+    const { order, payment } = await this.getPaymentForOrder(orderId);
+
+    if (order.paymentMethod !== "GCASH") {
+      throw new ValidationError("Only GCASH payments can be rejected");
+    }
+    if (!payment.referenceNumber) {
+      throw new ValidationError(
+        "No payment reference has been submitted for this order yet",
+      );
+    }
+
+    assertTransition({
+      from: order.status,
+      to: "PENDING",
+      orderType: order.orderType,
+      paymentMethod: order.paymentMethod,
+    });
+
+    const updated = await prisma.$transaction(async (tx) => {
+      const latest = await paymentRepository.findLatestAttempt(payment.id, tx);
+      if (latest) {
+        await paymentRepository.reviewAttempt(
+          latest.id,
+          { status: "REJECTED", rejectionReason: input.rejectionReason ?? null },
+          tx,
+        );
+      }
+
+      await paymentRepository.update(
+        payment.id,
+        {
+          status: "REJECTED",
+          rejectionReason: input.rejectionReason ?? null,
+          referenceNumber: null,
+          proofImageUrl: null,
+        },
+        tx,
+      );
+
+      return orderStatusRepository.updateStatus(
+        orderId,
+        { status: "PENDING", paymentStatus: "REJECTED" },
+        tx,
+      );
+    });
+
+    return toPaymentFlowResponse(updated);
+  },
+
+  /**
+   * The full submission history for one order — what was tried, when, and
+   * how each attempt was reviewed.
+   *
+   * TODO(task 5): ADMIN ONLY. Contains no PII, but it is operational data.
+   */
+  async getAttemptHistory(orderId: string) {
+    const { payment } = await this.getPaymentForOrder(orderId);
+    const attempts = await paymentRepository.listAttempts(payment.id);
+
+    return {
+      paymentStatus: payment.status,
+      currentReferenceNumber: payment.referenceNumber,
+      rejectionReason: payment.rejectionReason,
+      attempts: attempts.map((attempt) => ({
+        referenceNumber: attempt.referenceNumber,
+        status: attempt.status,
+        rejectionReason: attempt.rejectionReason,
+        submittedAt: attempt.createdAt,
+        reviewedAt: attempt.reviewedAt,
+      })),
+    };
+  },
+};
+
+/**
+ * Shared response shaping for the payment flows: Decimals out, numbers in.
+ * Mirrors toOrderResponse in order.service.ts.
+ */
+function toPaymentFlowResponse<
+  T extends {
+    totalAmount: unknown;
+    items: { price: unknown }[];
+    payment?: { amount: unknown } | null;
+  },
+>(order: T) {
+  const base = {
+    ...order,
+    totalAmount: toNumber(order.totalAmount),
+    items: order.items.map((item) => ({ ...item, price: toNumber(item.price) })),
+  };
+
+  return order.payment
+    ? {
+        ...base,
+        payment: { ...order.payment, amount: toNumber(order.payment.amount) },
+      }
+    : base;
+}

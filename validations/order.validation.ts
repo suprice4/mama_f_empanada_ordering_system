@@ -27,6 +27,51 @@ export const createOrderSchema = z
     }
   );
 
+/**
+ * Admin status change. The destination must be a real OrderStatus; whether
+ * the move is LEGAL from the order's current status is decided by
+ * lib/order-status.ts, which also needs the order's type and payment
+ * method and so can only run in the service.
+ */
+export const updateOrderStatusSchema = z.object({
+  status: z.enum(OrderStatus, { error: "status must be a valid order status" }),
+});
+
+/**
+ * The customer submitting their GCash reference.
+ *
+ * Uppercased so uniqueness is case-insensitive: "abc123" and "ABC123" must
+ * not be able to claim the same payment twice. Real GCash references are
+ * numeric, so this costs nothing in practice.
+ */
+export const submitPaymentReferenceSchema = z.object({
+  referenceNumber: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .min(6, "referenceNumber must be at least 6 characters")
+    .max(30, "referenceNumber must be at most 30 characters")
+    .regex(
+      /^[A-Z0-9-]+$/,
+      "referenceNumber may contain only letters, numbers and hyphens",
+    ),
+  proofImageUrl: z.string().url("proofImageUrl must be a valid URL").optional(),
+});
+
+/**
+ * Admin rejecting a submitted reference. The reason is optional but
+ * strongly encouraged — without it the customer has nothing to act on and
+ * will resubmit the same wrong number.
+ */
+export const rejectPaymentSchema = z.object({
+  rejectionReason: z
+    .string()
+    .trim()
+    .min(3, "rejectionReason must be at least 3 characters")
+    .max(200, "rejectionReason must be at most 200 characters")
+    .optional(),
+});
+
 export const orderIdParamSchema = z.object({
   id: z.string().uuid(),
 });
@@ -55,3 +100,8 @@ export type CreateOrderInput = z.infer<typeof createOrderSchema>;
 export type OrderIdParam = z.infer<typeof orderIdParamSchema>;
 export type OrderQuery = z.infer<typeof orderQuerySchema>;
 export type OrderNumberParam = z.input<typeof orderNumberParamSchema>;
+export type UpdateOrderStatusInput = z.infer<typeof updateOrderStatusSchema>;
+export type SubmitPaymentReferenceInput = z.input<
+  typeof submitPaymentReferenceSchema
+>;
+export type RejectPaymentInput = z.input<typeof rejectPaymentSchema>;
