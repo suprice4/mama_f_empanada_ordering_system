@@ -12,6 +12,9 @@
 import "dotenv/config";
 
 import { prisma } from "../lib/prisma";
+import { orderService } from "../services/order.service";
+import { paymentService } from "../services/payment.service";
+import { deleteSlotDeep } from "./_cleanup-helpers";
 import {
   encodeStatusCallback,
   encodeRejectPaymentCallback,
@@ -117,15 +120,36 @@ async function main() {
     String(junk.json.detail),
   );
 
-  console.log(`\n=== a real status change ===`);
-  const cod = await prisma.order.findFirst({
-    where: { status: "PENDING", paymentMethod: "COD" },
-    orderBy: { createdAt: "desc" },
+  // Its own slot and its own orders. Driving whatever orders happen to be in
+  // the database meant the GCash half silently SKIPped, and each run burned
+  // one PENDING order for good by confirming it.
+  const product = await prisma.product.findFirst({
+    where: { isArchived: false, isAvailable: true },
+  });
+  if (!product) throw new Error("Need one available product");
+
+  const slotStart = new Date(Date.now() + 320 * 86_400_000);
+  slotStart.setUTCMinutes(0, 0, 0);
+  const slot = await prisma.timeSlot.create({
+    data: {
+      startTime: slotStart,
+      endTime: new Date(slotStart.getTime() + 3_600_000),
+      maxOrders: 10,
+    },
   });
 
-  if (!cod) {
-    console.log("  SKIP  no PENDING COD order in the database to drive");
-  } else {
+  try {
+  console.log(`\n=== a real status change ===`);
+  const cod = await orderService.createOrder({
+    customerName: "Webhook Test COD",
+    customerPhone: "09170000001",
+    orderType: "PICKUP",
+    timeSlotId: slot.id,
+    paymentMethod: "COD",
+    items: [{ productId: product.id, quantity: 1 }],
+  });
+
+  {
     console.log(`  using ${cod.orderNumber} (${cod.orderType}, ${cod.status})`);
     const confirm = await post(callbackUpdate(encodeStatusCallback(cod.id, "CONFIRMED")));
     check(
@@ -162,14 +186,24 @@ async function main() {
   }
 
   console.log(`\n=== a real GCash decision ===`);
-  const gcash = await prisma.order.findFirst({
-    where: { status: "AWAITING_PAYMENT_VERIFICATION" },
-    orderBy: { createdAt: "desc" },
+  const gcashCreated = await orderService.createOrder({
+    customerName: "Webhook Test GCash",
+    customerPhone: "09170000002",
+    orderType: "PICKUP",
+    timeSlotId: slot.id,
+    paymentMethod: "GCASH",
+    items: [{ productId: product.id, quantity: 2 }],
+  });
+  // Submitting a reference is what moves it to AWAITING_PAYMENT_VERIFICATION,
+  // the only state in which the verify/reject buttons are offered.
+  await paymentService.submitReference(gcashCreated.id, {
+    referenceNumber: `WEBHOOK${Date.now().toString().slice(-8)}`,
+  });
+  const gcash = await prisma.order.findUniqueOrThrow({
+    where: { id: gcashCreated.id },
   });
 
-  if (!gcash) {
-    console.log("  SKIP  no order awaiting payment verification");
-  } else {
+  {
     console.log(`  using ${gcash.orderNumber} (${gcash.status})`);
     const rejected = await post(
       callbackUpdate(encodeRejectPaymentCallback(gcash.id, "a")),
@@ -196,6 +230,13 @@ async function main() {
       latest?.rejectionReason === "Amount does not match the order total",
       String(latest?.rejectionReason),
     );
+  }
+
+  } finally {
+    // Always, even when a check fails: a leftover full slot is what makes the
+    // *next* script fail for a reason that looks unrelated.
+    await deleteSlotDeep(slot.id);
+    console.log("  cleaned up the throwaway slot and its orders");
   }
 
   console.log(`\n=== ${passed} passed, ${failed} failed ===\n`);

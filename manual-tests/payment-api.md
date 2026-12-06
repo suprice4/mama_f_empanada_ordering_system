@@ -7,6 +7,13 @@
 > Replace each `*_HERE` with a real value.
 
 
+> **Admin token:** every request below carrying an
+> `Authorization: Bearer ADMIN_TOKEN_HERE` header needs a real token. Get one
+> with `npx tsx scripts/admin-login.ts you@example.com "your-password"` and
+> paste it in. Requests shown *without* that header are public on purpose —
+> placing an order, tracking one, and submitting a GCash reference are all
+> things a customer does with no account. See `auth-api.md`.
+
 Prerequisites:
 - Dev server running: `npm run dev`
 - **Restart the dev server after any `prisma generate`.** A server started
@@ -53,7 +60,7 @@ curl -X POST http://localhost:3000/api/orders -H "Content-Type: application/json
 **Expected:** `201`, `status: "PENDING"`. Then confirm the payment exists:
 
 ```bash
-curl -s http://localhost:3000/api/orders/ORDER_ID_HERE | jq ".data.payment"
+curl -s http://localhost:3000/api/orders/ORDER_ID_HERE -H "Authorization: Bearer ADMIN_TOKEN_HERE" | jq ".data.payment"
 ```
 
 **Expected:** a payment with `method: "GCASH"`, `status: "PENDING"`,
@@ -69,7 +76,7 @@ collection.
 ## 2. Allowed next statuses (expect 200)
 
 ```bash
-curl -s http://localhost:3000/api/orders/ORDER_ID_HERE/status | jq
+curl -s http://localhost:3000/api/orders/ORDER_ID_HERE/status -H "Authorization: Bearer ADMIN_TOKEN_HERE" | jq
 ```
 
 **Expected** for a PENDING GCash order:
@@ -158,7 +165,7 @@ number that changed underneath her.
 ## 8. Reject — back to PENDING, reference freed (expect 200)
 
 ```bash
-curl -X PATCH http://localhost:3000/api/orders/ORDER_ID_HERE/payment/reject -H "Content-Type: application/json" -d "{\"rejectionReason\":\"reference not found in GCash\"}"
+curl -X PATCH http://localhost:3000/api/orders/ORDER_ID_HERE/payment/reject -H "Authorization: Bearer ADMIN_TOKEN_HERE" -H "Content-Type: application/json" -d "{\"rejectionReason\":\"reference not found in GCash\"}"
 ```
 
 **Expected:** `200`, `status: "PENDING"`, `paymentStatus: "REJECTED"`,
@@ -193,7 +200,7 @@ The loop may repeat as many times as needed.
 ## 10. Verify (expect 200, then 409)
 
 ```bash
-curl -X PATCH http://localhost:3000/api/orders/ORDER_ID_HERE/payment/verify
+curl -X PATCH http://localhost:3000/api/orders/ORDER_ID_HERE/payment/verify -H "Authorization: Bearer ADMIN_TOKEN_HERE"
 ```
 
 **Expected:** `200`, `status: "CONFIRMED"`, `paymentStatus: "VERIFIED"`.
@@ -236,7 +243,7 @@ curl -s -w "\n[%{http_code}]\n" -X PATCH http://localhost:3000/api/orders/FRESH_
 ## 13. The audit trail (expect 200)
 
 ```bash
-curl -s http://localhost:3000/api/orders/ORDER_ID_HERE/payment/attempts | jq
+curl -s http://localhost:3000/api/orders/ORDER_ID_HERE/payment/attempts -H "Authorization: Bearer ADMIN_TOKEN_HERE" | jq
 ```
 
 **Expected:** every reference tried, in order, with its outcome:
@@ -258,10 +265,10 @@ payment dispute actually turns on.
 ## 14. Fulfilment transitions follow orderType
 
 ```bash
-curl -X PATCH http://localhost:3000/api/orders/ORDER_ID_HERE/status -H "Content-Type: application/json" -d "{\"status\":\"PREPARING\"}"
+curl -X PATCH http://localhost:3000/api/orders/ORDER_ID_HERE/status -H "Authorization: Bearer ADMIN_TOKEN_HERE" -H "Content-Type: application/json" -d "{\"status\":\"PREPARING\"}"
 curl -s -w "\n[%{http_code}]\n" -X PATCH http://localhost:3000/api/orders/ORDER_ID_HERE/status -H "Content-Type: application/json" -d "{\"status\":\"OUT_FOR_DELIVERY\"}"
-curl -X PATCH http://localhost:3000/api/orders/ORDER_ID_HERE/status -H "Content-Type: application/json" -d "{\"status\":\"READY_FOR_PICKUP\"}"
-curl -X PATCH http://localhost:3000/api/orders/ORDER_ID_HERE/status -H "Content-Type: application/json" -d "{\"status\":\"COMPLETED\"}"
+curl -X PATCH http://localhost:3000/api/orders/ORDER_ID_HERE/status -H "Authorization: Bearer ADMIN_TOKEN_HERE" -H "Content-Type: application/json" -d "{\"status\":\"READY_FOR_PICKUP\"}"
+curl -X PATCH http://localhost:3000/api/orders/ORDER_ID_HERE/status -H "Authorization: Bearer ADMIN_TOKEN_HERE" -H "Content-Type: application/json" -d "{\"status\":\"COMPLETED\"}"
 ```
 
 **Expected** for a **PICKUP** order: `PREPARING` `200`, `OUT_FOR_DELIVERY`
@@ -285,7 +292,7 @@ and payment state, so it is a new order instead.
 ## 16. Cancellation (expect 200)
 
 ```bash
-curl -X PATCH http://localhost:3000/api/orders/ORDER_ID_HERE/status -H "Content-Type: application/json" -d "{\"status\":\"CANCELLED\"}"
+curl -X PATCH http://localhost:3000/api/orders/ORDER_ID_HERE/status -H "Authorization: Bearer ADMIN_TOKEN_HERE" -H "Content-Type: application/json" -d "{\"status\":\"CANCELLED\"}"
 ```
 
 **Expected:** `200` from any non-final status. Orders are never deleted;

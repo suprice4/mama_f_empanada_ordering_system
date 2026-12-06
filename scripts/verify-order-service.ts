@@ -1,6 +1,7 @@
 import "dotenv/config";
 import { prisma } from "@/lib/prisma";
 import { orderService } from "@/services/order.service";
+import { deleteSlotDeep } from "./_cleanup-helpers";
 
 async function main() {
   console.log("=== Setting up a throwaway TimeSlot (maxOrders = 2) ===");
@@ -52,9 +53,9 @@ async function main() {
   }
 
   console.log("\n=== Cleaning up ===");
-  await prisma.orderItem.deleteMany({ where: { order: { timeSlotId: timeSlot.id } } });
-  await prisma.order.deleteMany({ where: { timeSlotId: timeSlot.id } });
-  await prisma.timeSlot.delete({ where: { id: timeSlot.id } });
+  // Orders now carry a Payment row, created inside the order transaction,
+  // so the slot and everything hanging off it comes down together.
+  await deleteSlotDeep(timeSlot.id);
   console.log("Cleanup complete.");
 }
 

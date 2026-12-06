@@ -2,6 +2,7 @@ import "dotenv/config";
 import { orderService } from "@/services/order.service";
 import { orderNumberParamSchema } from "@/validations/order.validation";
 import { prisma } from "@/lib/prisma";
+import { deleteOrdersDeep } from "./_cleanup-helpers";
 
 /**
  * Checks the order RESPONSE SHAPE: that public tracking leaks no customer
@@ -26,11 +27,20 @@ function assert(label: string, condition: boolean, detail = "") {
 async function main() {
   console.log("=== verify-order-service ===\n");
 
-  const slot = await prisma.timeSlot.findFirst({
-    where: { isAvailable: true, startTime: { gt: new Date() } },
-    orderBy: { startTime: "asc" },
+  // Its own throwaway slot, not the first available one it can find.
+  // Borrowing an ambient slot made this script fail for reasons that had
+  // nothing to do with it: another script left a full slot behind and this
+  // one picked it up and reported "fully booked". A test should not depend
+  // on what happens to be in the database.
+  const slotStart = new Date(Date.now() + 300 * 86_400_000);
+  slotStart.setUTCMinutes(0, 0, 0);
+  const slot = await prisma.timeSlot.create({
+    data: {
+      startTime: slotStart,
+      endTime: new Date(slotStart.getTime() + 3_600_000),
+      maxOrders: 5,
+    },
   });
-  if (!slot) throw new Error("No available future time slot. Run: npx tsx scripts/create-timeslot.ts");
 
   const products = await prisma.product.findMany({
     where: { isArchived: false, isAvailable: true },
@@ -125,10 +135,11 @@ async function main() {
     select: { id: true },
   });
   if (testOrder) {
-    await prisma.orderItem.deleteMany({ where: { orderId: testOrder.id } });
-    await prisma.order.delete({ where: { id: testOrder.id } });
+    await deleteOrdersDeep([testOrder.id]);
     console.log(`        deleted test order ${created.orderNumber}`);
   }
+  await prisma.timeSlot.deleteMany({ where: { id: slot.id } });
+  console.log("        deleted the throwaway time slot");
 
   console.log("\n=== done ===");
 }

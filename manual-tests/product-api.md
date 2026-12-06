@@ -7,6 +7,13 @@
 > Replace each `*_HERE` with a real value.
 
 
+> **Admin token:** every request below carrying an
+> `Authorization: Bearer ADMIN_TOKEN_HERE` header needs a real token. Get one
+> with `npx tsx scripts/admin-login.ts you@example.com "your-password"` and
+> paste it in. Requests shown *without* that header are public on purpose —
+> placing an order, tracking one, and submitting a GCash reference are all
+> things a customer does with no account. See `auth-api.md`.
+
 Prerequisites:
 - Dev server running: `npm run dev`
 - A valid category id from your DB (Prisma Studio → Category table)
@@ -17,7 +24,7 @@ Prerequisites:
 ## 1. Create product — valid categoryId (expect 201)
 
 ```bash
-curl -X POST http://localhost:3000/api/products -H "Content-Type: application/json" -d "{\"categoryId\":\"CATEGORY_ID_HERE\",\"name\":\"Beef Empanada\",\"price\":\"55.00\"}"
+curl -X POST http://localhost:3000/api/products -H "Authorization: Bearer ADMIN_TOKEN_HERE" -H "Content-Type: application/json" -d "{\"categoryId\":\"CATEGORY_ID_HERE\",\"name\":\"Beef Empanada\",\"price\":\"55.00\"}"
 ```
 
 Expected: `201`, `{"success":true,"data":{...,"name":"Beef Empanada","price":55,...}}` — note `price` comes back as a **number** (55), not the string you sent ("55.00") — that's the Zod transform working.
@@ -27,7 +34,7 @@ Expected: `201`, `{"success":true,"data":{...,"name":"Beef Empanada","price":55,
 ## 2. Create product — nonexistent categoryId (expect 404)
 
 ```bash
-curl -X POST http://localhost:3000/api/products -H "Content-Type: application/json" -d "{\"categoryId\":\"00000000-0000-0000-0000-000000000000\",\"name\":\"Ghost Empanada\",\"price\":\"10.00\"}"
+curl -X POST http://localhost:3000/api/products -H "Authorization: Bearer ADMIN_TOKEN_HERE" -H "Content-Type: application/json" -d "{\"categoryId\":\"00000000-0000-0000-0000-000000000000\",\"name\":\"Ghost Empanada\",\"price\":\"10.00\"}"
 ```
 
 Expected: `404`, `{"success":false,"error":{"message":"Category not found",...}}`
@@ -37,7 +44,7 @@ Expected: `404`, `{"success":false,"error":{"message":"Category not found",...}}
 ## 3. Create product — validation failure, missing name (expect 400)
 
 ```bash
-curl -X POST http://localhost:3000/api/products -H "Content-Type: application/json" -d "{\"categoryId\":\"CATEGORY_ID_HERE\",\"price\":\"10.00\"}"
+curl -X POST http://localhost:3000/api/products -H "Authorization: Bearer ADMIN_TOKEN_HERE" -H "Content-Type: application/json" -d "{\"categoryId\":\"CATEGORY_ID_HERE\",\"price\":\"10.00\"}"
 ```
 
 Expected: `400`, error mentions `name` is required.
@@ -47,7 +54,7 @@ Expected: `400`, error mentions `name` is required.
 ## 4. Create product — validation failure, invalid price (expect 400)
 
 ```bash
-curl -X POST http://localhost:3000/api/products -H "Content-Type: application/json" -d "{\"categoryId\":\"CATEGORY_ID_HERE\",\"name\":\"Bad Price Empanada\",\"price\":\"free\"}"
+curl -X POST http://localhost:3000/api/products -H "Authorization: Bearer ADMIN_TOKEN_HERE" -H "Content-Type: application/json" -d "{\"categoryId\":\"CATEGORY_ID_HERE\",\"name\":\"Bad Price Empanada\",\"price\":\"free\"}"
 ```
 
 Expected: `400` — price fails the `^\d+(\.\d{1,2})?$` regex.
@@ -55,7 +62,7 @@ Expected: `400` — price fails the `^\d+(\.\d{1,2})?$` regex.
 Also try a price with too many decimals to confirm the regex boundary:
 
 ```bash
-curl -X POST http://localhost:3000/api/products -H "Content-Type: application/json" -d "{\"categoryId\":\"CATEGORY_ID_HERE\",\"name\":\"Too Many Decimals\",\"price\":\"10.999\"}"
+curl -X POST http://localhost:3000/api/products -H "Authorization: Bearer ADMIN_TOKEN_HERE" -H "Content-Type: application/json" -d "{\"categoryId\":\"CATEGORY_ID_HERE\",\"name\":\"Too Many Decimals\",\"price\":\"10.999\"}"
 ```
 
 Expected: `400`.
@@ -85,7 +92,7 @@ Expected: `200`, full product object including nested `category`.
 ## 7. Toggle availability (expect 200)
 
 ```bash
-curl -X PATCH http://localhost:3000/api/products/PRODUCT_ID_HERE/availability -H "Content-Type: application/json" -d "{\"isAvailable\":false}"
+curl -X PATCH http://localhost:3000/api/products/PRODUCT_ID_HERE/availability -H "Authorization: Bearer ADMIN_TOKEN_HERE" -H "Content-Type: application/json" -d "{\"isAvailable\":false}"
 ```
 
 Expected: `200`, `data.isAvailable` is now `false`.
@@ -93,13 +100,13 @@ Expected: `200`, `data.isAvailable` is now `false`.
 Toggle it back:
 
 ```bash
-curl -X PATCH http://localhost:3000/api/products/PRODUCT_ID_HERE/availability -H "Content-Type: application/json" -d "{\"isAvailable\":true}"
+curl -X PATCH http://localhost:3000/api/products/PRODUCT_ID_HERE/availability -H "Authorization: Bearer ADMIN_TOKEN_HERE" -H "Content-Type: application/json" -d "{\"isAvailable\":true}"
 ```
 
 **Also try an invalid body** (expect 400 — proves the availability route rejects unrelated fields / wrong types):
 
 ```bash
-curl -X PATCH http://localhost:3000/api/products/PRODUCT_ID_HERE/availability -H "Content-Type: application/json" -d "{\"isAvailable\":\"yes\"}"
+curl -X PATCH http://localhost:3000/api/products/PRODUCT_ID_HERE/availability -H "Authorization: Bearer ADMIN_TOKEN_HERE" -H "Content-Type: application/json" -d "{\"isAvailable\":\"yes\"}"
 ```
 
 Expected: `400` — `"yes"` is a string, not a boolean.
@@ -109,7 +116,7 @@ Expected: `400` — `"yes"` is a string, not a boolean.
 ## 8. Archive product (expect 200, then excluded from default list)
 
 ```bash
-curl -X DELETE http://localhost:3000/api/products/PRODUCT_ID_HERE
+curl -X DELETE http://localhost:3000/api/products/PRODUCT_ID_HERE -H "Authorization: Bearer ADMIN_TOKEN_HERE"
 ```
 
 Expected: `200`, `data.isArchived` is now `true`.
@@ -117,7 +124,7 @@ Expected: `200`, `data.isArchived` is now `true`.
 Confirm idempotency — archiving again should still succeed, not error:
 
 ```bash
-curl -X DELETE http://localhost:3000/api/products/PRODUCT_ID_HERE
+curl -X DELETE http://localhost:3000/api/products/PRODUCT_ID_HERE -H "Authorization: Bearer ADMIN_TOKEN_HERE"
 ```
 
 Expected: `200` again (not a 404 or 409).
@@ -135,7 +142,7 @@ Expected: the archived product from step 8 (and any product currently set `isAva
 Then confirm the opt-in flags bring it back:
 
 ```bash
-curl "http://localhost:3000/api/products?includeArchived=true&includeUnavailable=true"
+curl "http://localhost:3000/api/products?includeArchived=true&includeUnavailable=true" -H "Authorization: Bearer ADMIN_TOKEN_HERE"
 ```
 
 Expected: the archived/unavailable product reappears, and `pagination.total` increases accordingly.
