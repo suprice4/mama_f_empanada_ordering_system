@@ -1,5 +1,12 @@
 # Payment & Order Status — Manual Test Checklist
 
+> **Windows note:** placeholders below are written `SLOT_ID_HERE`, not
+> `<SLOT_ID>`, on purpose. In `cmd.exe` the `<` and `>` characters are
+> redirection operators, so a bracketed placeholder fails with
+> "The system cannot find the file specified" before curl ever runs.
+> Replace each `*_HERE` with a real value.
+
+
 Prerequisites:
 - Dev server running: `npm run dev`
 - **Restart the dev server after any `prisma generate`.** A server started
@@ -8,7 +15,7 @@ Prerequisites:
   appears in the dev-server terminal; the client just sees `INTERNAL_ERROR`.
 - Supabase project awake (free tier auto-pauses)
 - A future, available time slot and an available product
-- Replace `<ORDER_ID>` and `<SLOT_ID>` / `<PRODUCT_ID>` as you go
+- Replace `ORDER_ID_HERE` and `SLOT_ID_HERE` / `PRODUCT_ID_HERE` as you go
 
 Order ids are UUIDs (internal). `MFE-000123` is the customer-facing number
 and is only used by the public tracking route.
@@ -40,13 +47,13 @@ genuinely must die is cancelled explicitly.
 ## 1. Every order gets a Payment row (expect 201)
 
 ```bash
-curl -X POST http://localhost:3000/api/orders -H "Content-Type: application/json" -d "{\"customerName\":\"Payment Test\",\"customerPhone\":\"09170000002\",\"orderType\":\"PICKUP\",\"timeSlotId\":\"<SLOT_ID>\",\"paymentMethod\":\"GCASH\",\"items\":[{\"productId\":\"<PRODUCT_ID>\",\"quantity\":2}]}"
+curl -X POST http://localhost:3000/api/orders -H "Content-Type: application/json" -d "{\"customerName\":\"Payment Test\",\"customerPhone\":\"09170000002\",\"orderType\":\"PICKUP\",\"timeSlotId\":\"SLOT_ID_HERE\",\"paymentMethod\":\"GCASH\",\"items\":[{\"productId\":\"PRODUCT_ID_HERE\",\"quantity\":2}]}"
 ```
 
 **Expected:** `201`, `status: "PENDING"`. Then confirm the payment exists:
 
 ```bash
-curl -s http://localhost:3000/api/orders/<ORDER_ID> | jq ".data.payment"
+curl -s http://localhost:3000/api/orders/ORDER_ID_HERE | jq ".data.payment"
 ```
 
 **Expected:** a payment with `method: "GCASH"`, `status: "PENDING"`,
@@ -62,7 +69,7 @@ collection.
 ## 2. Allowed next statuses (expect 200)
 
 ```bash
-curl -s http://localhost:3000/api/orders/<ORDER_ID>/status | jq
+curl -s http://localhost:3000/api/orders/ORDER_ID_HERE/status | jq
 ```
 
 **Expected** for a PENDING GCash order:
@@ -79,7 +86,7 @@ move the PATCH would reject.
 ## 3. GCash cannot skip verification (expect 400)
 
 ```bash
-curl -s -w "\n[%{http_code}]\n" -X PATCH http://localhost:3000/api/orders/<ORDER_ID>/status -H "Content-Type: application/json" -d "{\"status\":\"CONFIRMED\"}"
+curl -s -w "\n[%{http_code}]\n" -X PATCH http://localhost:3000/api/orders/ORDER_ID_HERE/status -H "Content-Type: application/json" -d "{\"status\":\"CONFIRMED\"}"
 ```
 
 **Expected:** `400`,
@@ -93,9 +100,9 @@ checked the money arrived.
 ## 4. Submit a reference — validation (expect 400)
 
 ```bash
-curl -s -w "\n[%{http_code}]\n" -X POST http://localhost:3000/api/orders/<ORDER_ID>/payment/reference -H "Content-Type: application/json" -d "{\"referenceNumber\":\"abc 123\"}"
-curl -s -w "\n[%{http_code}]\n" -X POST http://localhost:3000/api/orders/<ORDER_ID>/payment/reference -H "Content-Type: application/json" -d "{\"referenceNumber\":\"123\"}"
-curl -s -w "\n[%{http_code}]\n" -X POST http://localhost:3000/api/orders/<ORDER_ID>/payment/reference -H "Content-Type: application/json" -d "{\"referenceNumber\":\"1234567890123\",\"proofImageUrl\":\"not-a-url\"}"
+curl -s -w "\n[%{http_code}]\n" -X POST http://localhost:3000/api/orders/ORDER_ID_HERE/payment/reference -H "Content-Type: application/json" -d "{\"referenceNumber\":\"abc 123\"}"
+curl -s -w "\n[%{http_code}]\n" -X POST http://localhost:3000/api/orders/ORDER_ID_HERE/payment/reference -H "Content-Type: application/json" -d "{\"referenceNumber\":\"123\"}"
+curl -s -w "\n[%{http_code}]\n" -X POST http://localhost:3000/api/orders/ORDER_ID_HERE/payment/reference -H "Content-Type: application/json" -d "{\"referenceNumber\":\"1234567890123\",\"proofImageUrl\":\"not-a-url\"}"
 ```
 
 **Expected:** `400` each — only letters/numbers/hyphens; at least 6
@@ -106,7 +113,7 @@ characters; `proofImageUrl` must be a valid URL.
 ## 5. Submit a reference — success (expect 200)
 
 ```bash
-curl -X POST http://localhost:3000/api/orders/<ORDER_ID>/payment/reference -H "Content-Type: application/json" -d "{\"referenceNumber\":\"9988776655443\",\"proofImageUrl\":\"https://example.com/proof.png\"}"
+curl -X POST http://localhost:3000/api/orders/ORDER_ID_HERE/payment/reference -H "Content-Type: application/json" -d "{\"referenceNumber\":\"9988776655443\",\"proofImageUrl\":\"https://example.com/proof.png\"}"
 ```
 
 **Expected:** `200`, `status: "AWAITING_PAYMENT_VERIFICATION"`,
@@ -122,7 +129,7 @@ the same payment past the unique constraint.
 Create a second GCash order, then submit the **same** reference:
 
 ```bash
-curl -s -w "\n[%{http_code}]\n" -X POST http://localhost:3000/api/orders/<OTHER_ORDER_ID>/payment/reference -H "Content-Type: application/json" -d "{\"referenceNumber\":\"9988776655443\"}"
+curl -s -w "\n[%{http_code}]\n" -X POST http://localhost:3000/api/orders/OTHER_ORDER_ID_HERE/payment/reference -H "Content-Type: application/json" -d "{\"referenceNumber\":\"9988776655443\"}"
 ```
 
 **Expected:** `409`,
@@ -138,7 +145,7 @@ only so the message names the problem.
 With the order still AWAITING:
 
 ```bash
-curl -s -w "\n[%{http_code}]\n" -X POST http://localhost:3000/api/orders/<ORDER_ID>/payment/reference -H "Content-Type: application/json" -d "{\"referenceNumber\":\"1111111111111\"}"
+curl -s -w "\n[%{http_code}]\n" -X POST http://localhost:3000/api/orders/ORDER_ID_HERE/payment/reference -H "Content-Type: application/json" -d "{\"referenceNumber\":\"1111111111111\"}"
 ```
 
 **Expected:** `400`, `Order is already AWAITING_PAYMENT_VERIFICATION`.
@@ -151,7 +158,7 @@ number that changed underneath her.
 ## 8. Reject — back to PENDING, reference freed (expect 200)
 
 ```bash
-curl -X PATCH http://localhost:3000/api/orders/<ORDER_ID>/payment/reject -H "Content-Type: application/json" -d "{\"rejectionReason\":\"reference not found in GCash\"}"
+curl -X PATCH http://localhost:3000/api/orders/ORDER_ID_HERE/payment/reject -H "Content-Type: application/json" -d "{\"rejectionReason\":\"reference not found in GCash\"}"
 ```
 
 **Expected:** `200`, `status: "PENDING"`, `paymentStatus: "REJECTED"`,
@@ -172,7 +179,7 @@ wrong number.
 ## 9. Resubmit a corrected reference (expect 200)
 
 ```bash
-curl -X POST http://localhost:3000/api/orders/<ORDER_ID>/payment/reference -H "Content-Type: application/json" -d "{\"referenceNumber\":\"3333333333333\"}"
+curl -X POST http://localhost:3000/api/orders/ORDER_ID_HERE/payment/reference -H "Content-Type: application/json" -d "{\"referenceNumber\":\"3333333333333\"}"
 ```
 
 **Expected:** `200`, back to `AWAITING_PAYMENT_VERIFICATION`, new reference
@@ -186,7 +193,7 @@ The loop may repeat as many times as needed.
 ## 10. Verify (expect 200, then 409)
 
 ```bash
-curl -X PATCH http://localhost:3000/api/orders/<ORDER_ID>/payment/verify
+curl -X PATCH http://localhost:3000/api/orders/ORDER_ID_HERE/payment/verify
 ```
 
 **Expected:** `200`, `status: "CONFIRMED"`, `paymentStatus: "VERIFIED"`.
@@ -204,8 +211,8 @@ tap on the Telegram button is visible rather than a silent no-op.
 On a COD order:
 
 ```bash
-curl -s -w "\n[%{http_code}]\n" -X POST http://localhost:3000/api/orders/<COD_ORDER_ID>/payment/reference -H "Content-Type: application/json" -d "{\"referenceNumber\":\"1234567890123\"}"
-curl -s -w "\n[%{http_code}]\n" -X PATCH http://localhost:3000/api/orders/<COD_ORDER_ID>/payment/verify
+curl -s -w "\n[%{http_code}]\n" -X POST http://localhost:3000/api/orders/COD_ORDER_ID_HERE/payment/reference -H "Content-Type: application/json" -d "{\"referenceNumber\":\"1234567890123\"}"
+curl -s -w "\n[%{http_code}]\n" -X PATCH http://localhost:3000/api/orders/COD_ORDER_ID_HERE/payment/verify
 ```
 
 **Expected:** `400` for both — `Only GCASH orders take a payment reference`
@@ -218,7 +225,7 @@ and `Only GCASH payments need verification`.
 On a fresh GCash order:
 
 ```bash
-curl -s -w "\n[%{http_code}]\n" -X PATCH http://localhost:3000/api/orders/<FRESH_ORDER_ID>/payment/verify
+curl -s -w "\n[%{http_code}]\n" -X PATCH http://localhost:3000/api/orders/FRESH_ORDER_ID_HERE/payment/verify
 ```
 
 **Expected:** `400`,
@@ -229,7 +236,7 @@ curl -s -w "\n[%{http_code}]\n" -X PATCH http://localhost:3000/api/orders/<FRESH
 ## 13. The audit trail (expect 200)
 
 ```bash
-curl -s http://localhost:3000/api/orders/<ORDER_ID>/payment/attempts | jq
+curl -s http://localhost:3000/api/orders/ORDER_ID_HERE/payment/attempts | jq
 ```
 
 **Expected:** every reference tried, in order, with its outcome:
@@ -251,10 +258,10 @@ payment dispute actually turns on.
 ## 14. Fulfilment transitions follow orderType
 
 ```bash
-curl -X PATCH http://localhost:3000/api/orders/<ORDER_ID>/status -H "Content-Type: application/json" -d "{\"status\":\"PREPARING\"}"
-curl -s -w "\n[%{http_code}]\n" -X PATCH http://localhost:3000/api/orders/<ORDER_ID>/status -H "Content-Type: application/json" -d "{\"status\":\"OUT_FOR_DELIVERY\"}"
-curl -X PATCH http://localhost:3000/api/orders/<ORDER_ID>/status -H "Content-Type: application/json" -d "{\"status\":\"READY_FOR_PICKUP\"}"
-curl -X PATCH http://localhost:3000/api/orders/<ORDER_ID>/status -H "Content-Type: application/json" -d "{\"status\":\"COMPLETED\"}"
+curl -X PATCH http://localhost:3000/api/orders/ORDER_ID_HERE/status -H "Content-Type: application/json" -d "{\"status\":\"PREPARING\"}"
+curl -s -w "\n[%{http_code}]\n" -X PATCH http://localhost:3000/api/orders/ORDER_ID_HERE/status -H "Content-Type: application/json" -d "{\"status\":\"OUT_FOR_DELIVERY\"}"
+curl -X PATCH http://localhost:3000/api/orders/ORDER_ID_HERE/status -H "Content-Type: application/json" -d "{\"status\":\"READY_FOR_PICKUP\"}"
+curl -X PATCH http://localhost:3000/api/orders/ORDER_ID_HERE/status -H "Content-Type: application/json" -d "{\"status\":\"COMPLETED\"}"
 ```
 
 **Expected** for a **PICKUP** order: `PREPARING` `200`, `OUT_FOR_DELIVERY`
@@ -266,7 +273,7 @@ curl -X PATCH http://localhost:3000/api/orders/<ORDER_ID>/status -H "Content-Typ
 ## 15. Terminal statuses are final (expect 400)
 
 ```bash
-curl -s -w "\n[%{http_code}]\n" -X PATCH http://localhost:3000/api/orders/<COMPLETED_ORDER_ID>/status -H "Content-Type: application/json" -d "{\"status\":\"PREPARING\"}"
+curl -s -w "\n[%{http_code}]\n" -X PATCH http://localhost:3000/api/orders/COMPLETED_ORDER_ID_HERE/status -H "Content-Type: application/json" -d "{\"status\":\"PREPARING\"}"
 ```
 
 **Expected:** `400`, `COMPLETED is a final status and cannot be changed`.
@@ -278,7 +285,7 @@ and payment state, so it is a new order instead.
 ## 16. Cancellation (expect 200)
 
 ```bash
-curl -X PATCH http://localhost:3000/api/orders/<ORDER_ID>/status -H "Content-Type: application/json" -d "{\"status\":\"CANCELLED\"}"
+curl -X PATCH http://localhost:3000/api/orders/ORDER_ID_HERE/status -H "Content-Type: application/json" -d "{\"status\":\"CANCELLED\"}"
 ```
 
 **Expected:** `200` from any non-final status. Orders are never deleted;
@@ -289,7 +296,7 @@ they become CANCELLED.
 ## 17. Bad input
 
 ```bash
-curl -s -w "\n[%{http_code}]\n" -X PATCH http://localhost:3000/api/orders/<ORDER_ID>/status -H "Content-Type: application/json" -d "{\"status\":\"NONSENSE\"}"
+curl -s -w "\n[%{http_code}]\n" -X PATCH http://localhost:3000/api/orders/ORDER_ID_HERE/status -H "Content-Type: application/json" -d "{\"status\":\"NONSENSE\"}"
 curl -s -w "\n[%{http_code}]\n" -X PATCH http://localhost:3000/api/orders/not-a-uuid/status -H "Content-Type: application/json" -d "{\"status\":\"PREPARING\"}"
 curl -s -w "\n[%{http_code}]\n" -X PATCH http://localhost:3000/api/orders/00000000-0000-0000-0000-000000000000/status -H "Content-Type: application/json" -d "{\"status\":\"PREPARING\"}"
 ```

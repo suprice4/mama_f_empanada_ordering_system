@@ -1,5 +1,12 @@
 # Order API — Manual Test Cases
 
+> **Windows note:** placeholders below are written `SLOT_ID_HERE`, not
+> `<SLOT_ID>`, on purpose. In `cmd.exe` the `<` and `>` characters are
+> redirection operators, so a bracketed placeholder fails with
+> "The system cannot find the file specified" before curl ever runs.
+> Replace each `*_HERE` with a real value.
+
+
 Base URL: `http://localhost:3000/api/orders`
 
 ## 1. Create order — PICKUP (success)
@@ -8,9 +15,9 @@ curl -s -X POST http://localhost:3000/api/orders -H "Content-Type: application/j
     "customerName": "Juan Dela Cruz",
     "customerPhone": "09171234567",
     "orderType": "PICKUP",
-    "timeSlotId": "<VALID_TIMESLOT_ID>",
+    "timeSlotId": "VALID_TIMESLOT_ID_HERE",
     "paymentMethod": "COD",
-    "items": [{ "productId": "<VALID_PRODUCT_ID>", "quantity": 2 }]
+    "items": [{ "productId": "VALID_PRODUCT_ID_HERE", "quantity": 2 }]
   }' | jq
 ```
 **Expected:** `200`/`201`, `success: true`, `data.orderNumber` present, `data.deliveryAddress` is `null`.
@@ -22,9 +29,9 @@ curl -s -X POST http://localhost:3000/api/orders -H "Content-Type: application/j
     "customerPhone": "09181234567",
     "orderType": "DELIVERY",
     "deliveryAddress": "123 Mabini St, Mandaue City",
-    "timeSlotId": "<VALID_TIMESLOT_ID>",
+    "timeSlotId": "VALID_TIMESLOT_ID_HERE",
     "paymentMethod": "GCASH",
-    "items": [{ "productId": "<VALID_PRODUCT_ID>", "quantity": 1 }]
+    "items": [{ "productId": "VALID_PRODUCT_ID_HERE", "quantity": 1 }]
   }' | jq
 ```
 **Expected:** `success: true`, `data.deliveryAddress` matches what was sent.
@@ -35,9 +42,9 @@ curl -s -X POST http://localhost:3000/api/orders -H "Content-Type: application/j
     "customerName": "Maria Santos",
     "customerPhone": "09181234567",
     "orderType": "DELIVERY",
-    "timeSlotId": "<VALID_TIMESLOT_ID>",
+    "timeSlotId": "VALID_TIMESLOT_ID_HERE",
     "paymentMethod": "GCASH",
-    "items": [{ "productId": "<VALID_PRODUCT_ID>", "quantity": 1 }]
+    "items": [{ "productId": "VALID_PRODUCT_ID_HERE", "quantity": 1 }]
   }' | jq
 ```
 **Expected:** `400`, `success: false`, error references the missing `deliveryAddress` refine rule.
@@ -56,7 +63,7 @@ curl -s -X POST http://localhost:3000/api/orders -H "Content-Type: application/j
     "orderType": "PICKUP",
     "timeSlotId": "00000000-0000-0000-0000-000000000000",
     "paymentMethod": "COD",
-    "items": [{ "productId": "<VALID_PRODUCT_ID>", "quantity": 1 }]
+    "items": [{ "productId": "VALID_PRODUCT_ID_HERE", "quantity": 1 }]
   }' | jq
 ```
 **Expected:** `404`, `error.message` = "Time slot not found".
@@ -67,7 +74,7 @@ curl -s -X POST http://localhost:3000/api/orders -H "Content-Type: application/j
     "customerName": "Test",
     "customerPhone": "09171234567",
     "orderType": "PICKUP",
-    "timeSlotId": "<VALID_TIMESLOT_ID>",
+    "timeSlotId": "VALID_TIMESLOT_ID_HERE",
     "paymentMethod": "COD",
     "items": [{ "productId": "00000000-0000-0000-0000-000000000000", "quantity": 1 }]
   }' | jq
@@ -92,7 +99,7 @@ wait
 
 ## 9. Fetch by id
 ```bash
-curl -s http://localhost:3000/api/orders/<ORDER_ID> | jq
+curl -s http://localhost:3000/api/orders/ORDER_ID_HERE | jq
 ```
 **Expected:** `success: true`, full order with `items`, `timeSlot`.
 
@@ -157,7 +164,7 @@ task closed.
 ## 15. Duplicate product lines are merged before pricing
 Send the same `productId` twice in one order:
 ```bash
-curl -X POST http://localhost:3000/api/orders -H "Content-Type: application/json" -d "{\"customerName\":\"Merge Test\",\"customerPhone\":\"09170000000\",\"orderType\":\"PICKUP\",\"timeSlotId\":\"<SLOT_ID>\",\"paymentMethod\":\"COD\",\"items\":[{\"productId\":\"<PRODUCT_ID>\",\"quantity\":2},{\"productId\":\"<PRODUCT_ID>\",\"quantity\":3}]}"
+curl -X POST http://localhost:3000/api/orders -H "Content-Type: application/json" -d "{\"customerName\":\"Merge Test\",\"customerPhone\":\"09170000000\",\"orderType\":\"PICKUP\",\"timeSlotId\":\"SLOT_ID_HERE\",\"paymentMethod\":\"COD\",\"items\":[{\"productId\":\"PRODUCT_ID_HERE\",\"quantity\":2},{\"productId\":\"PRODUCT_ID_HERE\",\"quantity\":3}]}"
 ```
 **Expected:** `201` with **one** item, `quantity: 5` — not two lines of 2 and 3.
 `totalAmount` equals `price * 5`. Without merging the receipt and the Telegram

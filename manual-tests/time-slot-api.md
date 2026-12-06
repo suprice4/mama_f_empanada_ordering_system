@@ -1,9 +1,16 @@
 # TimeSlot API — Manual Test Checklist
 
+> **Windows note:** placeholders below are written `SLOT_ID_HERE`, not
+> `<SLOT_ID>`, on purpose. In `cmd.exe` the `<` and `>` characters are
+> redirection operators, so a bracketed placeholder fails with
+> "The system cannot find the file specified" before curl ever runs.
+> Replace each `*_HERE` with a real value.
+
+
 Prerequisites:
 - Dev server running: `npm run dev`
 - Supabase project awake (free tier auto-pauses — on any DB error, check that first)
-- Replace `<SLOT_ID>` below with a real id as you go
+- Replace `SLOT_ID_HERE` below with a real id as you go
 
 All datetimes **must** carry an explicit `Z` or numeric offset. A bare
 `2026-12-20T14:00:00` is rejected on purpose: without an offset its meaning
@@ -27,7 +34,7 @@ curl -X POST http://localhost:3000/api/time-slots -H "Content-Type: application/
 ```
 
 Expected: `201`, `{"success":true,"data":{...,"maxOrders":5,"isAvailable":true,"displayOrder":0}}`.
-Copy the returned `id` — that's your `<SLOT_ID>`.
+Copy the returned `id` — that's your `SLOT_ID_HERE`.
 
 Also accepts a PH offset instead of `Z`:
 
@@ -157,7 +164,7 @@ either way; `totalPages` reflects `limit`.
 ## 10. Fetch by id (expect 200)
 
 ```bash
-curl http://localhost:3000/api/time-slots/<SLOT_ID>
+curl http://localhost:3000/api/time-slots/SLOT_ID_HERE
 ```
 
 Expected: `200`, the single slot.
@@ -191,7 +198,7 @@ Expected: `404`, `Time slot with id "00000000-..." not found`
 ## 13. Update — one field, window untouched (expect 200)
 
 ```bash
-curl -X PATCH http://localhost:3000/api/time-slots/<SLOT_ID> -H "Content-Type: application/json" -d "{\"maxOrders\":12}"
+curl -X PATCH http://localhost:3000/api/time-slots/SLOT_ID_HERE -H "Content-Type: application/json" -d "{\"maxOrders\":12}"
 ```
 
 Expected: `200`, `maxOrders` now 12, `updatedAt` bumped.
@@ -204,7 +211,7 @@ a conflict against the slot's own row. A 409 here is a bug.
 ## 14. Update — endTime alone, before the stored startTime (expect 400)
 
 ```bash
-curl -X PATCH http://localhost:3000/api/time-slots/<SLOT_ID> -H "Content-Type: application/json" -d "{\"endTime\":\"2026-12-20T05:00:00Z\"}"
+curl -X PATCH http://localhost:3000/api/time-slots/SLOT_ID_HERE -H "Content-Type: application/json" -d "{\"endTime\":\"2026-12-20T05:00:00Z\"}"
 ```
 
 Expected: `400`, `endTime must be after startTime` with code `VALIDATION_ERROR`.
@@ -219,7 +226,7 @@ window that customers have already booked.
 ## 15. Update — empty body (expect 400)
 
 ```bash
-curl -X PATCH http://localhost:3000/api/time-slots/<SLOT_ID> -H "Content-Type: application/json" -d "{}"
+curl -X PATCH http://localhost:3000/api/time-slots/SLOT_ID_HERE -H "Content-Type: application/json" -d "{}"
 ```
 
 Expected: `400`, `value: At least one field must be provided`
@@ -231,7 +238,7 @@ Expected: `400`, `value: At least one field must be provided`
 Using the window you created in step 1's second command:
 
 ```bash
-curl -X PATCH http://localhost:3000/api/time-slots/<SLOT_ID> -H "Content-Type: application/json" -d "{\"startTime\":\"2026-12-21T06:00:00Z\",\"endTime\":\"2026-12-21T07:00:00Z\"}"
+curl -X PATCH http://localhost:3000/api/time-slots/SLOT_ID_HERE -H "Content-Type: application/json" -d "{\"startTime\":\"2026-12-21T06:00:00Z\",\"endTime\":\"2026-12-21T07:00:00Z\"}"
 ```
 
 Expected: `409`, `A time slot for ... already exists`
@@ -241,7 +248,7 @@ Expected: `409`, `A time slot for ... already exists`
 ## 17. Availability switch — turn off (expect 200)
 
 ```bash
-curl -X PATCH http://localhost:3000/api/time-slots/<SLOT_ID>/availability -H "Content-Type: application/json" -d "{\"isAvailable\":false}"
+curl -X PATCH http://localhost:3000/api/time-slots/SLOT_ID_HERE/availability -H "Content-Type: application/json" -d "{\"isAvailable\":false}"
 ```
 
 Expected: `200`, `isAvailable` now `false`.
@@ -263,7 +270,7 @@ isn't available.
 Non-boolean is rejected:
 
 ```bash
-curl -X PATCH http://localhost:3000/api/time-slots/<SLOT_ID>/availability -H "Content-Type: application/json" -d "{\"isAvailable\":\"nope\"}"
+curl -X PATCH http://localhost:3000/api/time-slots/SLOT_ID_HERE/availability -H "Content-Type: application/json" -d "{\"isAvailable\":\"nope\"}"
 ```
 
 Expected: `400`, `isAvailable: isAvailable must be a boolean`
@@ -272,7 +279,7 @@ Extra fields are **ignored**, not applied — this is the whole reason the route
 exists separately from step 13:
 
 ```bash
-curl -X PATCH http://localhost:3000/api/time-slots/<SLOT_ID>/availability -H "Content-Type: application/json" -d "{\"isAvailable\":true,\"maxOrders\":999,\"startTime\":\"2027-01-01T00:00:00Z\"}"
+curl -X PATCH http://localhost:3000/api/time-slots/SLOT_ID_HERE/availability -H "Content-Type: application/json" -d "{\"isAvailable\":true,\"maxOrders\":999,\"startTime\":\"2027-01-01T00:00:00Z\"}"
 ```
 
 Expected: `200`, `isAvailable` flips to `true`, but `maxOrders` and `startTime`
@@ -287,7 +294,7 @@ Repeating the same value is fine (idempotent, no error).
 Pick a slot id that real orders reference (`GET /api/orders` shows `timeSlot`):
 
 ```bash
-curl -X DELETE http://localhost:3000/api/time-slots/<BOOKED_SLOT_ID>
+curl -X DELETE http://localhost:3000/api/time-slots/BOOKED_SLOT_ID_HERE
 ```
 
 Expected: `409`,
@@ -317,7 +324,7 @@ Expected: `404`, `Time slot with id "00000000-..." not found`
 This is a **real hard delete**, unlike Product and Category which archive.
 
 ```bash
-curl -X DELETE http://localhost:3000/api/time-slots/<SLOT_ID>
+curl -X DELETE http://localhost:3000/api/time-slots/SLOT_ID_HERE
 ```
 
 Expected: `200`, the deleted row echoed back.
@@ -325,7 +332,7 @@ Expected: `200`, the deleted row echoed back.
 Repeating it now returns `404` — the row is genuinely gone:
 
 ```bash
-curl -X DELETE http://localhost:3000/api/time-slots/<SLOT_ID>
+curl -X DELETE http://localhost:3000/api/time-slots/SLOT_ID_HERE
 ```
 
 Use this to clean up the slots created in step 1.
