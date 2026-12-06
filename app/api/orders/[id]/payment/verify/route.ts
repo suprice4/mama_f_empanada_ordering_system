@@ -3,6 +3,7 @@ import { paymentService } from "@/services/payment.service";
 import { orderIdParamSchema } from "@/validations/order.validation";
 import { successResponse } from "@/lib/api-response";
 import { handleApiError } from "@/lib/errors";
+import { requireAdmin } from "@/lib/auth";
 
 interface RouteParams {
   params: Promise<{ id: string }>;
@@ -16,9 +17,12 @@ interface RouteParams {
 // No body. Verifying an already-verified payment is a 409 rather than a
 // silent no-op, so a double tap on the Telegram button is visible.
 //
-// TODO(task 5): ADMIN ONLY — this confirms money was received.
-export async function PATCH(_request: NextRequest, { params }: RouteParams) {
+// ADMIN ONLY (enforced below) — this confirms money was received.
+export async function PATCH(request: NextRequest, { params }: RouteParams) {
   try {
+    // ADMIN ONLY. This asserts money was received.
+    await requireAdmin(request);
+
     const { id } = orderIdParamSchema.parse(await params);
     const order = await paymentService.verify(id);
     return successResponse(order);

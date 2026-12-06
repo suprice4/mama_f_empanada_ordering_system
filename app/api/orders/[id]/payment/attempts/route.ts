@@ -3,6 +3,7 @@ import { paymentService } from "@/services/payment.service";
 import { orderIdParamSchema } from "@/validations/order.validation";
 import { successResponse } from "@/lib/api-response";
 import { handleApiError } from "@/lib/errors";
+import { requireAdmin } from "@/lib/auth";
 
 interface RouteParams {
   params: Promise<{ id: string }>;
@@ -17,10 +18,13 @@ interface RouteParams {
 // overwrites the rejected reference, and a rejection clears it outright.
 // PaymentAttempt is the audit trail a payment dispute actually turns on.
 //
-// TODO(task 5): ADMIN ONLY. It carries no customer PII, but it is
+// ADMIN ONLY (enforced below). It carries no customer PII, but it is
 // operational data and should not be public.
-export async function GET(_request: NextRequest, { params }: RouteParams) {
+export async function GET(request: NextRequest, { params }: RouteParams) {
   try {
+    // ADMIN ONLY.
+    await requireAdmin(request);
+
     const { id } = orderIdParamSchema.parse(await params);
     const history = await paymentService.getAttemptHistory(id);
     return successResponse(history);

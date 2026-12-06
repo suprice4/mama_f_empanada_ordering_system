@@ -3,6 +3,7 @@ import { orderService } from "@/services/order.service";
 import { orderIdParamSchema } from "@/validations/order.validation";
 import { successResponse } from "@/lib/api-response";
 import { handleApiError } from "@/lib/errors";
+import { requireAdmin } from "@/lib/auth";
 
 interface RouteParams {
   params: Promise<{ id: string }>;
@@ -14,9 +15,12 @@ interface RouteParams {
 // buttons are built from this, so the bot cannot offer a move that the
 // PATCH below would reject.
 //
-// TODO(task 5): ADMIN ONLY.
-export async function GET(_request: NextRequest, { params }: RouteParams) {
+// ADMIN ONLY (enforced below).
+export async function GET(request: NextRequest, { params }: RouteParams) {
   try {
+    // ADMIN ONLY.
+    await requireAdmin(request);
+
     const { id } = orderIdParamSchema.parse(await params);
     const result = await orderService.getAllowedNextStatuses(id);
     return successResponse(result);
@@ -35,9 +39,12 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
 // GCash reference uses the /payment routes, which update the payment and
 // the order together in one transaction.
 //
-// TODO(task 5): ADMIN ONLY.
+// ADMIN ONLY (enforced below).
 export async function PATCH(request: NextRequest, { params }: RouteParams) {
   try {
+    // ADMIN ONLY.
+    await requireAdmin(request);
+
     const { id } = orderIdParamSchema.parse(await params);
     const body = await request.json();
 

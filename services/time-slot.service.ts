@@ -20,8 +20,8 @@ export const timeSlotService = {
    * bookable (future AND available). Either flag switches to the admin
    * view.
    *
-   * TODO(task 5): includePast and includeUnavailable must be admin-only
-   * once auth exists. Right now anyone can pass them.
+   * The flags are admin-only; that check lives in the route handler,
+   * since it needs the HTTP request.
    */
   async getAllTimeSlots(filters: {
     page?: number;

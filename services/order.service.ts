@@ -273,7 +273,9 @@ export const orderService = {
    * they live in paymentService, which updates the payment and the order
    * together in one transaction.
    *
-   * TODO(task 5): ADMIN ONLY.
+   * ADMIN ONLY — enforced at the route, not here. Services stay callable
+   * from scripts and from task 4's Telegram handler, which authenticates
+   * by its own webhook secret rather than a user session.
    */
   async updateOrderStatus(id: string, rawInput: unknown) {
     const { status } = updateOrderStatusSchema.parse(rawInput);

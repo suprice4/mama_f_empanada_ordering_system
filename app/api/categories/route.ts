@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { categoryService } from "@/services/category.service";
 import { successResponse } from "@/lib/api-response";
 import { handleApiError } from "@/lib/errors";
+import { requireAdmin } from "@/lib/auth";
 import { paginationQuerySchema } from "@/lib/pagination";
 import { categoryQuerySchema, createCategorySchema } from "@/validations/category.validation";
 
@@ -19,6 +20,11 @@ export async function GET(request: NextRequest) {
       limit: searchParams.get("limit") ?? undefined,
     });
 
+    // Archived categories are the admin view.
+    if (query.includeArchived) {
+      await requireAdmin(request);
+    }
+
     const categories = await categoryService.getAllCategories({
       page: pagination.page,
       limit: pagination.limit,
@@ -34,6 +40,9 @@ export async function GET(request: NextRequest) {
 // POST /api/categories
 export async function POST(request: NextRequest) {
   try {
+    // ADMIN ONLY. Creating a category is a catalog write.
+    await requireAdmin(request);
+
     const body = await request.json();
     const input = createCategorySchema.parse(body);
 

@@ -3,6 +3,7 @@ import { paymentService } from "@/services/payment.service";
 import { orderIdParamSchema } from "@/validations/order.validation";
 import { successResponse } from "@/lib/api-response";
 import { handleApiError } from "@/lib/errors";
+import { requireAdmin } from "@/lib/auth";
 
 interface RouteParams {
   params: Promise<{ id: string }>;
@@ -21,9 +22,12 @@ interface RouteParams {
 // encouraged; without it the customer has nothing to act on and will
 // resubmit the same wrong number.
 //
-// TODO(task 5): ADMIN ONLY.
+// ADMIN ONLY (enforced below).
 export async function PATCH(request: NextRequest, { params }: RouteParams) {
   try {
+    // ADMIN ONLY.
+    await requireAdmin(request);
+
     const { id } = orderIdParamSchema.parse(await params);
 
     // Body is optional here, unlike every other write route: rejecting

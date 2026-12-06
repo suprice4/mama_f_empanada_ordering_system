@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { timeSlotService } from "@/services/time-slot.service";
 import { successResponse } from "@/lib/api-response";
 import { handleApiError } from "@/lib/errors";
+import { requireAdmin } from "@/lib/auth";
 import {
   timeSlotQuerySchema,
   createTimeSlotSchema,
@@ -11,8 +12,8 @@ import {
 // GET /api/time-slots?includePast=true&includeUnavailable=true&page=1&limit=20
 //
 // With no flags this is the public/customer list: future, available slots
-// only. TODO(task 5): includePast and includeUnavailable must be gated to
-// admins once auth exists — today any caller can pass them.
+// only. Passing includePast or includeUnavailable requires admin — see
+// the check in the handler.
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
@@ -23,6 +24,13 @@ export async function GET(request: NextRequest) {
       includePast: searchParams.get("includePast") ?? undefined,
       includeUnavailable: searchParams.get("includeUnavailable") ?? undefined,
     });
+
+    // Same rule as the product list: past and switched-off slots are the
+    // admin view. Without this check the "public list" was public in name
+    // only, since anyone could pass ?includePast=true.
+    if (query.includePast || query.includeUnavailable) {
+      await requireAdmin(request);
+    }
 
     const timeSlots = await timeSlotService.getAllTimeSlots({
       page: query.page,
@@ -40,6 +48,9 @@ export async function GET(request: NextRequest) {
 // POST /api/time-slots
 export async function POST(request: NextRequest) {
   try {
+    // ADMIN ONLY.
+    await requireAdmin(request);
+
     const body = await request.json();
 
     // Route-level validation for early 400 feedback, same convention as

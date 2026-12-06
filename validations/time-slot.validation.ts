@@ -105,7 +105,7 @@ const booleanQueryTransform = z
  *
  * Both flags default to false, which is the public/customer view: only
  * slots that are still bookable. Passing either flag is the admin view.
- * TODO(task 5): both flags must be admin-only once auth exists.
+ * Both flags are admin-only, enforced in the route handler.
  */
 export const timeSlotQuerySchema = paginationQuerySchema.extend({
   includePast: booleanQueryTransform,

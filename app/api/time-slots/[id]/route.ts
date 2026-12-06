@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { timeSlotService } from "@/services/time-slot.service";
 import { successResponse } from "@/lib/api-response";
 import { handleApiError } from "@/lib/errors";
+import { requireAdmin } from "@/lib/auth";
 import {
   timeSlotIdParamSchema,
   updateTimeSlotSchema,
@@ -16,8 +17,12 @@ interface RouteParams {
 //
 // Returns the slot whatever its state. Unlike Product/Category there is no
 // isArchived to 404 on: a past or unavailable slot is still a real record.
-export async function GET(_request: NextRequest, { params }: RouteParams) {
+export async function GET(request: NextRequest, { params }: RouteParams) {
   try {
+    // ADMIN ONLY. Even the read: this returns past and unavailable slots,
+  // which the public list deliberately hides.
+    await requireAdmin(request);
+
     const { id } = timeSlotIdParamSchema.parse(await params);
     const timeSlot = await timeSlotService.getTimeSlotById(id);
     return successResponse(timeSlot);
@@ -29,6 +34,10 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
 // PATCH /api/time-slots/[id]
 export async function PATCH(request: NextRequest, { params }: RouteParams) {
   try {
+    // ADMIN ONLY. Even the read: this returns past and unavailable slots,
+  // which the public list deliberately hides.
+    await requireAdmin(request);
+
     const { id } = timeSlotIdParamSchema.parse(await params);
     const body = await request.json();
 
@@ -52,8 +61,12 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
 // A real hard delete, unlike Product/Category's archive. Only permitted
 // when no order references the slot — otherwise 409, pointing the caller
 // at the availability switch.
-export async function DELETE(_request: NextRequest, { params }: RouteParams) {
+export async function DELETE(request: NextRequest, { params }: RouteParams) {
   try {
+    // ADMIN ONLY. Even the read: this returns past and unavailable slots,
+  // which the public list deliberately hides.
+    await requireAdmin(request);
+
     const { id } = timeSlotIdParamSchema.parse(await params);
     const timeSlot = await timeSlotService.deleteTimeSlot(id);
     return successResponse(timeSlot);

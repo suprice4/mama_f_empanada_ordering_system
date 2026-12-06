@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { productService } from "@/services/product.service";
 import { successResponse } from "@/lib/api-response";
 import { handleApiError } from "@/lib/errors";
+import { requireAdmin } from "@/lib/auth";
 import {
   productQuerySchema,
   createProductSchema,
@@ -21,6 +22,15 @@ export async function GET(request: NextRequest) {
       categoryId: searchParams.get("categoryId") ?? undefined,
     });
 
+    // The flags are an ADMIN view of the catalog: archived and unavailable
+    // products are hidden from customers on purpose. Asking for them
+    // requires admin, rather than being silently ignored — a silent
+    // downgrade would leave an admin wondering why their filter did
+    // nothing.
+    if (query.includeArchived || query.includeUnavailable) {
+      await requireAdmin(request);
+    }
+
     const products = await productService.getAllProducts({
       page: query.page,
       limit: query.limit,
@@ -38,6 +48,9 @@ export async function GET(request: NextRequest) {
 // POST /api/products
 export async function POST(request: NextRequest) {
   try {
+    // ADMIN ONLY.
+    await requireAdmin(request);
+
     const body = await request.json();
 
     // Route-level validation for early 400 feedback (matches Category's

@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { productService } from "@/services/product.service";
 import { successResponse } from "@/lib/api-response";
 import { handleApiError } from "@/lib/errors";
+import { requireAdmin } from "@/lib/auth";
 import {
   productIdParamSchema,
   updateProductSchema,
@@ -26,6 +27,9 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
 // PATCH /api/products/[id]
 export async function PATCH(request: NextRequest, { params }: RouteParams) {
   try {
+    // ADMIN ONLY.
+    await requireAdmin(request);
+
     const { id } = productIdParamSchema.parse(await params);
     const body = await request.json();
 
@@ -43,8 +47,11 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
 }
 
 // DELETE /api/products/[id]  (soft delete / archive, not a hard delete)
-export async function DELETE(_request: NextRequest, { params }: RouteParams) {
+export async function DELETE(request: NextRequest, { params }: RouteParams) {
   try {
+    // ADMIN ONLY.
+    await requireAdmin(request);
+
     const { id } = productIdParamSchema.parse(await params);
     const product = await productService.archiveProduct(id);
     return successResponse(product);

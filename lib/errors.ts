@@ -37,6 +37,43 @@ export class ConflictError extends AppError {
 }
 
 /**
+ * 401 — no credentials, or credentials that are not valid.
+ *
+ * Distinct from ForbiddenError on purpose: 401 means "we do not know who
+ * you are, authenticate and retry", 403 means "we know exactly who you
+ * are and the answer is still no". Collapsing them makes a real admin
+ * debugging a failed login unable to tell a stale token from a missing
+ * allowlist entry.
+ */
+export class UnauthorizedError extends AppError {
+  constructor(message = "Authentication required") {
+    super(message, "UNAUTHORIZED", 401);
+  }
+}
+
+/** 403 — authenticated, but not an admin. */
+export class ForbiddenError extends AppError {
+  constructor(message = "Admin access required") {
+    super(message, "FORBIDDEN", 403);
+  }
+}
+
+/**
+ * 500 — the server is missing the configuration it needs to decide
+ * whether a caller is an admin.
+ *
+ * Its own class so the guard can FAIL CLOSED loudly. If the Supabase env
+ * vars go missing in production, the only safe behaviour is to refuse
+ * every admin request; silently allowing them would turn a deploy typo
+ * into an open admin API.
+ */
+export class AuthConfigError extends AppError {
+  constructor(message: string) {
+    super(message, "AUTH_NOT_CONFIGURED", 500);
+  }
+}
+
+/**
  * 429. Carries the seconds until the window resets so handleApiError can
  * emit a Retry-After header.
  *

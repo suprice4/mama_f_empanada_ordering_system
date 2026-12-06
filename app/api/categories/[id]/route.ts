@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { categoryService } from "@/services/category.service";
 import { successResponse } from "@/lib/api-response";
 import { handleApiError } from "@/lib/errors";
+import { requireAdmin } from "@/lib/auth";
 import { categoryIdParamSchema, updateCategorySchema } from "@/validations/category.validation";
 
 interface RouteParams {
@@ -22,6 +23,9 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
 // PATCH /api/categories/[id]
 export async function PATCH(request: NextRequest, { params }: RouteParams) {
   try {
+    // ADMIN ONLY.
+    await requireAdmin(request);
+
     const { id } = categoryIdParamSchema.parse(await params);
     const body = await request.json();
     const input = updateCategorySchema.parse(body);
@@ -34,8 +38,11 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
 }
 
 // DELETE /api/categories/[id]  (soft delete / archive, not a hard delete)
-export async function DELETE(_request: NextRequest, { params }: RouteParams) {
+export async function DELETE(request: NextRequest, { params }: RouteParams) {
   try {
+    // ADMIN ONLY.
+    await requireAdmin(request);
+
     const { id } = categoryIdParamSchema.parse(await params);
     const category = await categoryService.archiveCategory(id);
     return successResponse(category);

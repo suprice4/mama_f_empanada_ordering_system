@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { timeSlotService } from "@/services/time-slot.service";
 import { successResponse } from "@/lib/api-response";
 import { handleApiError } from "@/lib/errors";
+import { requireAdmin } from "@/lib/auth";
 import {
   timeSlotIdParamSchema,
   setTimeSlotAvailabilitySchema,
@@ -19,6 +20,9 @@ interface RouteParams {
 // re-parses the body, so a non-route caller gets the same guarantee.
 export async function PATCH(request: NextRequest, { params }: RouteParams) {
   try {
+    // ADMIN ONLY.
+    await requireAdmin(request);
+
     const { id } = timeSlotIdParamSchema.parse(await params);
     const body = await request.json();
 

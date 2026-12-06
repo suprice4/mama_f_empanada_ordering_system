@@ -128,7 +128,8 @@ export const paymentService = {
 
   /**
    * ADMIN action: the owner found the payment in her GCash and accepts it.
-   * TODO(task 5): ADMIN ONLY.
+   * ADMIN ONLY at the route (see lib/auth.ts); the service itself stays
+   * callable from scripts and from task 4's Telegram handler.
    */
   async verify(orderId: string) {
     const { order, payment } = await this.getPaymentForOrder(orderId);
@@ -183,7 +184,8 @@ export const paymentService = {
    * customer who mistyped someone else's reference has not permanently
    * locked that number away from its rightful order.
    *
-   * TODO(task 5): ADMIN ONLY.
+   * ADMIN ONLY at the route (see lib/auth.ts); the service itself stays
+   * callable from scripts and from task 4's Telegram handler.
    */
   async reject(orderId: string, rawInput: unknown = {}) {
     const input = rejectPaymentSchema.parse(rawInput ?? {});
@@ -240,7 +242,7 @@ export const paymentService = {
    * The full submission history for one order — what was tried, when, and
    * how each attempt was reviewed.
    *
-   * TODO(task 5): ADMIN ONLY. Contains no PII, but it is operational data.
+   * ADMIN ONLY at the route. Contains no PII, but it is operational data.
    */
   async getAttemptHistory(orderId: string) {
     const { payment } = await this.getPaymentForOrder(orderId);
