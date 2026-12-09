@@ -39,7 +39,52 @@ function toProductResponse<T extends { price: unknown }>(
   };
 }
 
+export type MenuSection = {
+  category: { name: string; slug: string };
+  products: {
+    id: string;
+    slug: string;
+    name: string;
+    description: string | null;
+    price: number;
+    imageUrl: string | null;
+  }[];
+};
+
 export const productService = {
+  /**
+   * The menu, grouped by category, for the customer-facing page.
+   *
+   * The repository already filters to available, non-archived products in
+   * non-archived categories, and orders by category then product display
+   * order. This adds the two things that are the service's job: Decimal
+   * prices become plain numbers at the response boundary, and the flat
+   * list becomes sections.
+   *
+   * Grouping lives here rather than in the page because a Server Component
+   * and a Route Handler are peers — both call this, and neither should own
+   * a rule the other needs. It is not in the repository either, which
+   * returns raw Prisma rows by convention.
+   *
+   * Relies on the repository's ordering: rows for one category arrive
+   * together, so a single pass is enough and no sort is repeated here.
+   */
+  async getMenu(): Promise<MenuSection[]> {
+    const rows = await productRepository.findMenuProducts();
+
+    const sections: MenuSection[] = [];
+    for (const row of rows) {
+      const { category, ...product } = row;
+      let section = sections.at(-1);
+      if (!section || section.category.slug !== category.slug) {
+        section = { category, products: [] };
+        sections.push(section);
+      }
+      section.products.push({ ...product, price: toNumber(product.price) });
+    }
+    return sections;
+  },
+
   async getAllProducts(filters: ProductFilters) {
     const {
       page = 1,

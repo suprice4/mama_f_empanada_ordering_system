@@ -39,6 +39,10 @@ export const productRepository = {
         },
       ],
       select: {
+        // The cart sends productId to POST /api/orders, so the menu must
+        // carry the id. Without it the page renders but nothing can be
+        // ordered from it.
+        id: true,
         slug: true,
         name: true,
         description: true,
