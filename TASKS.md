@@ -21,6 +21,7 @@ plus a verification script in `scripts/`:
 | 8 | Cart (Zustand + localStorage) |
 | 9 | Seed script (the database split is deferred — see below) |
 | 10 | Checkout: form, slot picker, shared validation, failure handling |
+| 11 | GCash screen + public payment read |
 
 Backend is complete: 18 route handlers. 13 verification scripts, all passing.
 Run them all before starting anything below — they are the regression net.
@@ -102,23 +103,35 @@ Decisions in it, so they are not re-litigated:
 
 ---
 
-## 11. GCash screen (next)
+## 11. GCash screen — done, unverified in a browser
 
-- After placing a GCash order: show the QR, take a reference number, optionally
-  a screenshot.
-- `POST /api/orders/[id]/payment/reference` is public on purpose and already
-  rate-limited.
-- Submitting moves the order to AWAITING_PAYMENT_VERIFICATION, which is what
-  puts the Verify / Not found / Wrong amount buttons in Telegram.
-- A rejection sends the order back to PENDING with a reason, so this screen must
-  handle "your reference was rejected, here is why, try again" — not a dead end.
-- Screenshot upload needs Supabase Storage, which is not built yet.
-  `Payment.proofImageUrl` exists in the schema. Either do Storage first or ship
-  this reference-only.
+`app/orders/[id]/payment/page.tsx`, `components/checkout/GcashPayment.tsx`,
+`lib/gcash.ts`, and a new public read: `GET /api/orders/[id]/payment` backed by
+`paymentService.getPublicPaymentState`. 28 assertions in
+`scripts/verify-gcash-page.ts`; `manual-tests/gcash-payment.md` for the rest.
+
+Why the new route: the public tracking shape omits both the order id and the
+rejection reason, so a rejected customer could not learn why and would
+resubmit the same wrong number.
+
+Decisions:
+- Keyed on the order's UUID, not its order number. Order numbers are
+  sequential and walkable; a v4 UUID is not, so holding the link is the
+  authorization. The page is `noindex` because of that.
+- Allow-listed shape, so no PII reaches an unauthenticated caller.
+- After submitting, the component refetches the public shape rather than
+  reading the POST's response.
+
+Still to do here:
+- **Set `NEXT_PUBLIC_GCASH_NUMBER` / `_NAME` / `_QR_URL`.** Unset, the screen
+  tells customers to message instead. Needs Mama F's real QR, and somebody
+  has to scan it with a real GCash app.
+- No screenshot upload. `proofImageUrl` exists in the schema and the API takes
+  a URL, but no storage is wired up. Supabase Storage is the obvious home.
 
 ---
 
-## 12. Order tracking page
+## 12. Order tracking page (next)
 
 - `GET /api/orders/track/[orderNumber]` already returns a deliberately PII-free
   shape — no name, phone or address. Do not add them back to make the page
