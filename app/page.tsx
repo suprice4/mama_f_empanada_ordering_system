@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 import { Button } from "@/components/ui/Button";
 import { Container } from "@/components/ui/Container";
 
@@ -23,15 +25,18 @@ export default function HomePage() {
             Perfect for merienda, parties, and family gatherings.
           </p>
 
-          <div className="mt-10 flex gap-4">
-                <Button>
-                    Order Now
-                </Button>
+          {/* Both of these were bare <Button>s - they looked like calls to
+              action and did nothing at all, which is worse than not having
+              them. A button that navigates is a link. */}
+          <div className="mt-10 flex flex-wrap gap-4">
+            <Link href="/menu">
+              <Button>Order Now</Button>
+            </Link>
 
-                <Button variant="secondary">
-                    View Menu
-                </Button>
-            </div>
+            <Link href="/track-order">
+              <Button variant="secondary">Track an Order</Button>
+            </Link>
+          </div>
         </div>
         </Container>
       </section>
