@@ -23,6 +23,7 @@ plus a verification script in `scripts/`:
 | 10 | Checkout: form, slot picker, shared validation, failure handling |
 | 11 | GCash screen + public payment read |
 | 12 | Order tracking page |
+| 13 | Broken links repaired + scripts/verify-links.ts |
 
 Backend is complete: 18 route handlers. 13 verification scripts, all passing.
 Run them all before starting anything below — they are the regression net.
@@ -153,23 +154,32 @@ Decisions:
 
 ---
 
-## 13. The broken links in the navbar (next)
+## 13. Broken links — done
 
-Every page carries these and all three 404:
+Four things 404ed or did nothing, on every page, and neither tsc nor eslint
+can see any of it because a `href` is just a string to both:
 
-- `/contact` — no page. The GCash screen says "message us" with nowhere to
-  point, so this one has a real job.
-- `/logo.png` — `public/` is empty. Needs an actual image from me;
-  `components/layout/Navbar.tsx` renders it with `next/image`.
-- `/track-order` — fixed by task 12.
+- `/contact` had no page. It now reads `NEXT_PUBLIC_CONTACT_*` and says so
+  honestly when unset. **Set those** — the GCash screen says "message us"
+  when payment details are missing and needs somewhere to point.
+- `/logo.png` had never existed. `public/` has been empty since `ade0a83`.
+  Replaced with a text wordmark; drop a real logo in `public/` and swap the
+  element if you want one, but nothing is waiting on it.
+- The landing page's two CTAs were bare `<Button>`s wrapped in nothing.
+- `/track-order` — fixed in task 12.
+
+`scripts/verify-links.ts` now guards all of it: 22 assertions, no dev server
+needed. It found a stale reference in its own author's comment on the first
+run, and missed the navbar until it learned to read `href: "..."` inside an
+object. Confirmed it fails when a link breaks, by breaking one.
 
 ---
 
-## 14. Walk the whole thing in a browser
+## 14. Walk the whole thing in a browser (next)
 
 Nothing in the customer path has been exercised by a human: menu, cart,
 checkout, GCash, tracking. Everything is verified below the React layer —
-schemas, services, routes, server-rendered HTML, 173 frontend assertions —
+schemas, services, routes, server-rendered HTML, 195 frontend assertions —
 and the clicking is not.
 
 In order: `manual-tests/checkout.md` (section 6), `manual-tests/gcash-payment.md`
