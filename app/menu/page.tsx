@@ -1,4 +1,4 @@
-import { Button } from "@/components/ui/Button";
+import { AddToCartButton } from "@/components/cart/AddToCartButton";
 import { Card } from "@/components/ui/Card";
 import { Container } from "@/components/ui/Container";
 import { Section } from "@/components/ui/Section";
@@ -75,12 +75,16 @@ export default async function MenuPage() {
                             {peso.format(product.price)}
                           </span>
 
-                          {/* Inert until task 8 wires up the Zustand cart.
-                              Disabled rather than silently doing nothing, so
-                              the page never lies about what it can do. */}
-                          <Button disabled className="disabled:opacity-50">
-                            Add to cart
-                          </Button>
+                          {/* The one client component on this page. The
+                              page itself stays a Server Component. */}
+                          <AddToCartButton
+                            product={{
+                              productId: product.id,
+                              slug: product.slug,
+                              name: product.name,
+                              price: product.price,
+                            }}
+                          />
                         </div>
                       </Card>
                     </li>

@@ -1,6 +1,8 @@
 import Link from "next/link";
 import Image from "next/image";
 
+import { CartLink } from "@/components/cart/CartLink";
+
 export function Navbar() {
   return (
     <header className="sticky top-0 z-50 border-b border-orange-100 bg-white/90 backdrop-blur">
@@ -43,6 +45,8 @@ export function Navbar() {
           >
             Contact
           </Link>
+
+          <CartLink />
         </nav>
       </div>
     </header>
