@@ -2,6 +2,7 @@ import { AddToCartButton } from "@/components/cart/AddToCartButton";
 import { Card } from "@/components/ui/Card";
 import { Container } from "@/components/ui/Container";
 import { Section } from "@/components/ui/Section";
+import { formatPeso } from "@/lib/format";
 import { productService } from "@/services/product.service";
 
 export const metadata = {
@@ -13,12 +14,6 @@ export const metadata = {
 // product, so this page must not be captured at build time. Next would
 // otherwise prerender it once and serve a stale menu forever.
 export const dynamic = "force-dynamic";
-
-const peso = new Intl.NumberFormat("en-PH", {
-  style: "currency",
-  currency: "PHP",
-  minimumFractionDigits: 0,
-});
 
 export default async function MenuPage() {
   // Called directly, not through fetch("/api/products"). This component and
@@ -72,7 +67,7 @@ export default async function MenuPage() {
 
                         <div className="mt-auto flex items-center justify-between pt-6">
                           <span className="text-xl font-extrabold text-[#F47C20]">
-                            {peso.format(product.price)}
+                            {formatPeso(product.price)}
                           </span>
 
                           {/* The one client component on this page. The

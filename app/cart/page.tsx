@@ -7,6 +7,7 @@ import { Card } from "@/components/ui/Card";
 import { Container } from "@/components/ui/Container";
 import { Section } from "@/components/ui/Section";
 import { cartTotal } from "@/lib/cart";
+import { formatPeso } from "@/lib/format";
 import { useCartStore } from "@/lib/cart.store";
 
 /**
@@ -19,12 +20,6 @@ import { useCartStore } from "@/lib/cart.store";
  * client button inside it. Which one a page should be is decided by where
  * its data lives, not by whether it has buttons.
  */
-
-const peso = new Intl.NumberFormat("en-PH", {
-  style: "currency",
-  currency: "PHP",
-  minimumFractionDigits: 0,
-});
 
 export default function CartPage() {
   const lines = useCartStore((state) => state.lines);
@@ -65,7 +60,7 @@ export default function CartPage() {
                           {line.name}
                         </h2>
                         <p className="mt-1 text-sm text-gray-600">
-                          {peso.format(line.price)} each
+                          {formatPeso(line.price)} each
                         </p>
                       </div>
 
@@ -102,7 +97,7 @@ export default function CartPage() {
                         </div>
 
                         <span className="w-24 text-right text-lg font-extrabold text-[#F47C20]">
-                          {peso.format(line.price * line.quantity)}
+                          {formatPeso(line.price * line.quantity)}
                         </span>
 
                         <button
@@ -137,14 +132,13 @@ export default function CartPage() {
                       Estimated total
                     </p>
                     <p className="text-2xl font-extrabold text-[#3D2418]">
-                      {peso.format(cartTotal(lines))}
+                      {formatPeso(cartTotal(lines))}
                     </p>
                   </div>
 
-                  {/* Inert until task 9 builds checkout. */}
-                  <Button disabled className="disabled:opacity-50">
-                    Checkout
-                  </Button>
+                  <Link href="/checkout">
+                    <Button>Checkout</Button>
+                  </Link>
                 </div>
               </div>
             </>
