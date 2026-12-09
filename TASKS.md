@@ -54,25 +54,29 @@ Still open, none of it blocking:
 
 ---
 
-## 9. Split dev from production, with a seed script
+## 9. Seed script — done. Database split — deferred on purpose
 
-**Do this before checkout, not after.** The cart writes nothing to the database —
-it is Zustand and `localStorage` — so everything so far has been safe against the
-single shared Supabase project. Checkout is the first line of frontend code that
-calls `POST /api/orders`, which is the moment a stranger who finds the Vercel URL
-can insert a real row that the verification scripts will then delete during
-cleanup.
+`scripts/seed.ts` is written and applied: 14 bookable slots now exist (two
+windows a day for a week, Manila time), where before there were none at all, so
+no order could have been placed through any path. Idempotent, dry-run by
+default.
 
-- A seed script first (`scripts/seed.ts`). A fresh database has no categories,
-  products or time slots, so the menu renders its empty state and no order can
-  be placed. Nothing exists for this yet.
-- Then the second Supabase project, per `docs/deploy.md`.
-- This also disposes of the test rows and makes `ADMIN_TEST_PASSWORD` a dev-only
-  credential.
+**The second Supabase project is deliberately not happening yet.** The shop is
+not taking customer orders, so two projects would protect data that does not
+exist. The trigger is the checkout page going live to real customers, not a
+date. Written down in the README's "Known limitation" section and in
+`docs/deploy.md`.
+
+What that leaves standing, knowingly:
+- Local scripts touch the same tables the deployed app uses.
+- `POST /api/orders` is public and rate-limited, and now that slots exist it
+  would accept a real order. Nothing links to it.
+- `MFE-000061` and slot `d007bae5` are still test rows in the database.
+- `ADMIN_TEST_PASSWORD` is still plaintext in `.env`.
 
 ---
 
-## 10. Checkout
+## 10. Checkout (next)
 
 - Name, phone, order type (PICKUP/DELIVERY), address when DELIVERY, time slot,
   payment method. No accounts.

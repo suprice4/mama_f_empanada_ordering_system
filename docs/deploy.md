@@ -141,6 +141,12 @@ locally lands in the same tables a real customer's order would, and
 Until you split them, treat every local script run as touching production.
 The next section is how to split them.
 
+**Decision, Dec 9 2026: not splitting yet, deliberately.** The shop is not
+taking customer orders — there is no checkout page and nobody has the URL — so
+two projects would protect data that does not exist. The trigger for doing it
+is the checkout page going live to real customers. See the README's "Known
+limitation" section.
+
 **The free tier auto-pauses after about a week of inactivity.** For a learning
 project that is a non-issue — you wake it from the dashboard. For a shop taking
 real orders it means the site is down until someone notices, and the symptom is
@@ -179,10 +185,23 @@ Expect every migration to apply, not "already applied" — a fresh database has
 no `_prisma_migrations` table.
 
 **3. Seed it.** A new database has no products, categories or time slots, so
-the menu is empty and orders cannot be placed. There is no seed script yet;
-`scripts/create-timeslot.ts` is the pattern to copy. Remember that Prisma
-Studio writes empty-string UUIDs, so insert through a script — that row had to
-be cleaned out of the dev database once already.
+the menu is empty and orders cannot be placed. Use `scripts/seed.ts`:
+
+```
+npx tsx scripts/seed.ts                     # dry run, changes nothing
+npx tsx scripts/seed.ts --apply             # production
+npx tsx scripts/seed.ts --apply --fixtures  # dev, adds rows that exist to be filtered out
+```
+
+It is idempotent — every write is an upsert on a unique key — and `update` is
+`{}`, so re-running never reverts a price or availability changed through the
+admin routes. It never touches Order, Payment, PaymentAttempt or OrderCounter.
+
+Confirm the prices in `PRODUCTS` before seeding a database that will take real
+money: they are copied from the database as it was, not authoritative.
+
+Remember that Prisma Studio writes empty-string UUIDs, so insert through a
+script — that row had to be cleaned out of the dev database once already.
 
 **4. Create the admin user.** Supabase Auth users do not carry over: the new
 project has its own user table. Add your admin email under
