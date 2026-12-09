@@ -61,6 +61,57 @@ export const paymentService = {
    * must be verified or rejected first — otherwise a customer could swap
    * the number out from under the owner mid-review.
    */
+  /**
+   * The PII-free payment state behind the customer's GCash screen.
+   *
+   * A separate method rather than reusing getPaymentForOrder, which
+   * returns the whole order — name, phone, delivery address — and is only
+   * ever called from flows that already required admin or already had the
+   * order id from creating it.
+   *
+   * Built by allow-list, the same discipline as toPublicOrderResponse: a
+   * field added to the schema later cannot leak in by accident.
+   *
+   * Two things here are deliberately NOT in the public tracking shape:
+   *
+   *   referenceNumber — the number this customer submitted themselves,
+   *   so they can see what the shop is looking at.
+   *
+   *   rejectionReason — without it a rejected customer has nothing to act
+   *   on and will resubmit the same wrong number. The schema comment on
+   *   Payment.rejectionReason says it is shown to the customer; this is
+   *   where that becomes true.
+   *
+   * Safe to serve unauthenticated because the key is the order's UUID, not
+   * its order number. Order numbers are sequential and walkable, which is
+   * exactly why the tracking endpoint keys on them and serves less. A v4
+   * UUID cannot be guessed, so holding the link is the authorization —
+   * the same shape as a password-reset link. It must therefore never be
+   * put anywhere public.
+   */
+  async getPublicPaymentState(orderId: string) {
+    const { order, payment } = await this.getPaymentForOrder(orderId);
+
+    return {
+      orderNumber: order.orderNumber,
+      status: order.status,
+      orderType: order.orderType,
+      paymentMethod: order.paymentMethod,
+      paymentStatus: order.paymentStatus,
+      totalAmount: toNumber(order.totalAmount),
+      referenceNumber: payment.referenceNumber,
+      rejectionReason: payment.rejectionReason,
+      timeSlot: order.timeSlot
+        ? { startTime: order.timeSlot.startTime, endTime: order.timeSlot.endTime }
+        : null,
+      items: order.items.map((item) => ({
+        name: item.product.name,
+        quantity: item.quantity,
+        price: toNumber(item.price),
+      })),
+    };
+  },
+
   async submitReference(orderId: string, rawInput: unknown) {
     const input = submitPaymentReferenceSchema.parse(rawInput);
     const { order, payment } = await this.getPaymentForOrder(orderId);

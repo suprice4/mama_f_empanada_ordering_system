@@ -44,6 +44,7 @@ type FieldErrors = Partial<
 >;
 
 type Placed = {
+  id: string;
   orderNumber: string;
   totalAmount: number;
   paymentMethod: "COD" | "GCASH";
@@ -192,25 +193,39 @@ export function CheckoutForm() {
         </p>
 
         {placed.paymentMethod === "GCASH" ? (
-          <p className="mt-4 rounded-xl bg-orange-50 p-4 text-sm leading-6 text-[#3D2418]">
-            Pay via GCash and send your reference number so we can confirm the
-            order. The payment screen is not built yet — message us with your
-            order number for now.
-          </p>
+          <>
+            <p className="mt-4 rounded-xl bg-orange-50 p-4 text-sm leading-6 text-[#3D2418]">
+              Your order is not confirmed until the GCash payment is verified.
+              Pay now and give us the reference number — it only takes a minute.
+            </p>
+            <div className="mt-8 flex flex-wrap gap-4">
+              <Link href={`/orders/${placed.id}/payment`}>
+                <Button>Pay with GCash</Button>
+              </Link>
+              <Link href={`/track-order?orderNumber=${placed.orderNumber}`}>
+                <Button variant="secondary">Track this order</Button>
+              </Link>
+            </div>
+            <p className="mt-4 text-xs leading-5 text-gray-500">
+              Keep this page open or save the payment link — it is the only way
+              back to the payment screen, because there are no accounts.
+            </p>
+          </>
         ) : (
-          <p className="mt-4 text-gray-700">
-            Pay with cash when you collect your order.
-          </p>
+          <>
+            <p className="mt-4 text-gray-700">
+              Pay with cash when you collect your order.
+            </p>
+            <div className="mt-8 flex gap-4">
+              <Link href={`/track-order?orderNumber=${placed.orderNumber}`}>
+                <Button>Track this order</Button>
+              </Link>
+              <Link href="/menu">
+                <Button variant="secondary">Order again</Button>
+              </Link>
+            </div>
+          </>
         )}
-
-        <div className="mt-8 flex gap-4">
-          <Link href={`/track-order?orderNumber=${placed.orderNumber}`}>
-            <Button>Track this order</Button>
-          </Link>
-          <Link href="/menu">
-            <Button variant="secondary">Order again</Button>
-          </Link>
-        </div>
       </Card>
     );
   }
