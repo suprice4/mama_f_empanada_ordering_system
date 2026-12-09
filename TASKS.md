@@ -19,6 +19,8 @@ plus a verification script in `scripts/`:
 | 6 | Deployed to Vercel — a real Telegram button press moved a real order |
 | 7 | Menu page: real products, grouped by category |
 | 8 | Cart (Zustand + localStorage) |
+| 9 | Seed script (the database split is deferred — see below) |
+| 10 | Checkout: form, slot picker, shared validation, failure handling |
 
 Backend is complete: 18 route handlers. 13 verification scripts, all passing.
 Run them all before starting anything below — they are the regression net.
@@ -76,22 +78,31 @@ What that leaves standing, knowingly:
 
 ---
 
-## 10. Checkout (next)
+## 10. Checkout — done, except for one path I could not verify
 
-- Name, phone, order type (PICKUP/DELIVERY), address when DELIVERY, time slot,
-  payment method. No accounts.
-- The time slot picker reads `GET /api/time-slots`, which already returns only
-  future, available slots.
-- Reuse `validations/order.validation.ts` on the client so the browser and the
-  server agree on the rules. Note that schemas with transforms export `z.input`
-  types, not `z.infer`.
-- Handle the real failures the API already returns: slot full (409), product
-  unavailable (400), slot vanished (404). A full slot while someone is filling
-  the form is the normal case, not the edge case.
+Built: `app/checkout/page.tsx` (Server Component shell),
+`components/checkout/CheckoutForm.tsx`, `lib/api-client.ts`, `lib/format.ts`.
+40 assertions across `scripts/verify-checkout.ts` and `verify-api-client.ts`.
+
+**Nobody has placed a real order through the form yet.** Doing it sends a real
+Telegram message to Mama F and writes a real row to the production database,
+since both environments share one Supabase project. `manual-tests/checkout.md`
+is the click-through, and section 6 — a slot filling up while the form is
+open — is the one worth the effort.
+
+Decisions in it, so they are not re-litigated:
+- The form parses with the same `createOrderSchema` as the service. The server
+  re-parses anyway; a client check is a courtesy, not a boundary.
+- A 409 is normal flow, not an exception. `lib/api-client.ts` returns a result
+  union rather than throwing, so both branches are forced at every call site.
+- The cart is cleared only after a successful response.
+- PICKUP payloads omit `deliveryAddress` entirely, which is the form's job —
+  the schema would allow one through.
+- Slots are formatted in `Asia/Manila`, not the viewer's zone.
 
 ---
 
-## 11. GCash screen
+## 11. GCash screen (next)
 
 - After placing a GCash order: show the QR, take a reference number, optionally
   a screenshot.
