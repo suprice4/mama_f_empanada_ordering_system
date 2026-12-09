@@ -3,9 +3,9 @@
 Work through these in order, one at a time. Stop after each task so I can test and
 commit. Read `CLAUDE.md` first.
 
-## Done (Dec 6, 2026)
+## Done (Dec 6-9, 2026)
 
-Tasks 0-5 are finished, pushed, and each has a manual test doc in `manual-tests/`
+Tasks 0-8 are finished and pushed, each with a manual test doc in `manual-tests/`
 plus a verification script in `scripts/`:
 
 | | |
@@ -16,72 +16,63 @@ plus a verification script in `scripts/`:
 | 3 | Order status transitions + Payment |
 | 4 | Telegram bot (notifications, webhook, verify/reject buttons) |
 | 5 | Admin auth (Supabase) + rate limiting |
+| 6 | Deployed to Vercel — a real Telegram button press moved a real order |
+| 7 | Menu page: real products, grouped by category |
+| 8 | Cart (Zustand + localStorage) |
 
-Backend is complete: 18 route handlers, 10 verification scripts, all passing.
+Backend is complete: 18 route handlers. 13 verification scripts, all passing.
 Run them all before starting anything below — they are the regression net.
 
 ---
 
-## 6. Deploy to Vercel (in progress)
+## 6-8 — done, kept for the decisions in them
 
-Runbook is written: `docs/deploy.md`. The repo is deploy-ready (postinstall hook
-for `prisma generate`, `DIRECT_URL` documented as a build-time requirement,
-`dotenv` out of runtime code). What is left is mine to do in the Vercel and
-Supabase dashboards.
+Deploy: `docs/deploy.md` is the runbook. Live at
+<https://mama-f-empanada-ordering-system.vercel.app>, Singapore region,
+auto-deploys on push to `main`. The Telegram webhook is registered against
+production and a real inline button moved a real order to CANCELLED.
 
-The point is **not** the UI. It is that Telegram has never actually called the
-webhook — everything so far was faked updates POSTed at localhost, because
-Telegram cannot reach a private machine. Done when a real order placed against
-the Vercel host sends a real Telegram message and **pressing a button moves the
-order**.
+Menu: `app/menu/page.tsx` is a **Server Component importing `productService`
+directly**, not fetching our own `/api/products`. The page and the Route Handler
+are peers — both go Service → Repository → Prisma — so the HTTP hop would buy
+nothing. The API routes stay for the browser and the Telegram bot. It carries
+`export const dynamic = "force-dynamic"`, without which Next prerenders the menu
+at build time and the `isAvailable` toggle silently stops working.
 
-Decide while doing it (`docs/deploy.md` has the runbook for both):
-- a second Supabase project for production, so test orders stop landing in the
-  same tables as real ones
-- whether the free tier's auto-pause is acceptable for a shop taking real money
+Cart: the arithmetic is pure functions in `lib/cart.ts`; `lib/cart.store.ts` is
+Zustand wiring only. Only the add button is a client component — the menu page
+stays a Server Component, because a client component cannot import
+`productService`. The badge and the cart lines wait on a `hydrated` flag, since
+the server has no `localStorage` and always renders an empty cart.
 
----
-
-## 7. Menu page with real products
-
-The landing page exists (`app/page.tsx`) with a palette and a small UI kit
-(`components/ui/`: Button, Card, Container, Section — cream `#FFF8F1`, orange
-`#F47C20`, brown `#3D2418`). Everything is hardcoded; nothing fetches yet.
-
-- `components/home/Hero.tsx` and `components/home/FeaturedProducts.tsx` are
-  **empty files** — `app/page.tsx` inlines both. Either fill them or delete them;
-  empty modules are worse than neither.
-- A menu page listing available, non-archived products grouped by category.
-- Each box size is its own Product (no variants), so the card shows name, price
-  and an add-to-cart button, nothing else.
-- Unavailable products: shown greyed out, or hidden? My call — but be consistent
-  with what the public API already does, which is hide them.
-
-**Architecture question, ask me before writing it:** a Server Component can
-import `productService` directly, or it can `fetch` our own
-`/api/products` over HTTP. The services are tested and the routes are tested;
-calling the service skips a pointless network hop, calling the route keeps one
-path through the code. This is the Spring Boot instinct that does not transfer,
-so explain the trade-off before picking.
-
-Done when the menu renders real database products and `npx tsc --noEmit` passes.
+Still open, none of it blocking:
+- Beef Empanada (₱55) is archived. It looks like pre-by-the-box pricing rather
+  than an accident, so it stays off the menu. `scripts/unarchive-product.ts`
+  (dry-run by default) is the way back if that is wrong.
+- `MFE-000061` and time slot `d007bae5` are test rows still in the database.
+- `ADMIN_TEST_PASSWORD` is plaintext in `.env`.
 
 ---
 
-## 8. Cart (Zustand)
+## 9. Split dev from production, with a seed script
 
-- Client-side only; no cart table in the database.
-- Add, remove, change quantity, clear. Persist to `localStorage` so a refresh
-  does not lose it.
-- Show a running total, but remember the server recomputes every total at
-  checkout — the cart's total is for display and must never be trusted as input.
-- Duplicate lines for the same product are already merged server-side in
-  `createOrder`; the cart should merge them too, so the displayed total matches
-  what comes back.
+**Do this before checkout, not after.** The cart writes nothing to the database —
+it is Zustand and `localStorage` — so everything so far has been safe against the
+single shared Supabase project. Checkout is the first line of frontend code that
+calls `POST /api/orders`, which is the moment a stranger who finds the Vercel URL
+can insert a real row that the verification scripts will then delete during
+cleanup.
+
+- A seed script first (`scripts/seed.ts`). A fresh database has no categories,
+  products or time slots, so the menu renders its empty state and no order can
+  be placed. Nothing exists for this yet.
+- Then the second Supabase project, per `docs/deploy.md`.
+- This also disposes of the test rows and makes `ADMIN_TEST_PASSWORD` a dev-only
+  credential.
 
 ---
 
-## 9. Checkout
+## 10. Checkout
 
 - Name, phone, order type (PICKUP/DELIVERY), address when DELIVERY, time slot,
   payment method. No accounts.
@@ -96,7 +87,7 @@ Done when the menu renders real database products and `npx tsc --noEmit` passes.
 
 ---
 
-## 10. GCash screen
+## 11. GCash screen
 
 - After placing a GCash order: show the QR, take a reference number, optionally
   a screenshot.
@@ -112,7 +103,7 @@ Done when the menu renders real database products and `npx tsc --noEmit` passes.
 
 ---
 
-## 11. Order tracking page
+## 12. Order tracking page
 
 - `GET /api/orders/track/[orderNumber]` already returns a deliberately PII-free
   shape — no name, phone or address. Do not add them back to make the page
