@@ -97,7 +97,24 @@ async function main() {
       parsed.referenceNumber,
     );
 
-    await paymentService.submitReference(order.id, parsed);
+    // The POST's OWN response, not a re-read. This route is public, and it
+    // used to answer with the whole order because toPaymentFlowResponse
+    // spreads it wholesale. Asserted here so it cannot drift back.
+    const posted = await paymentService.submitReference(order.id, parsed);
+    for (const field of PII_FIELDS) {
+      check(`the POST response omits ${field}`, !(field in posted));
+    }
+    check(
+      "the POST response carries no name or phone anywhere",
+      !JSON.stringify(posted).includes("Script GCash Tester") &&
+        !JSON.stringify(posted).includes("09170000000"),
+    );
+    check(
+      "and still returns what the screen needs",
+      posted.status === "AWAITING_PAYMENT_VERIFICATION" &&
+        posted.referenceNumber === REFERENCE,
+    );
+
     const submitted = await paymentService.getPublicPaymentState(order.id);
     check(
       "the order moves to AWAITING_PAYMENT_VERIFICATION",
@@ -142,7 +159,16 @@ async function main() {
     );
 
     console.log("\n=== verification ===");
-    await paymentService.verify(order.id);
+    // verify() and reject() deliberately KEEP the full order shape: both
+    // are behind requireAdmin, and my mother confirming an order should see
+    // who it is for. Asserted so the narrowing of submitReference is not
+    // later "tidied up" into these as well.
+    const adminView = await paymentService.verify(order.id);
+    check(
+      "verify() still returns the admin shape, PII included",
+      "customerName" in adminView && adminView.customerName === "Script GCash Tester",
+    );
+
     const verified = await paymentService.getPublicPaymentState(order.id);
     check("the order is CONFIRMED", verified.status === "CONFIRMED", verified.status);
     check("paymentStatus is VERIFIED", verified.paymentStatus === "VERIFIED");

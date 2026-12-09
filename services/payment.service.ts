@@ -5,6 +5,12 @@ import {
   orderStatusRepository,
 } from "@/repositories/payment.repository";
 import { assertTransition } from "@/lib/order-status";
+import type {
+  OrderStatus,
+  OrderType,
+  PaymentMethod,
+  PaymentStatus,
+} from "@/lib/generated/prisma/enums";
 import { toNumber } from "@/lib/money";
 import {
   NotFoundError,
@@ -55,13 +61,6 @@ export const paymentService = {
   },
 
   /**
-   * CUSTOMER action: submit (or resubmit) the GCash reference number.
-   *
-   * Allowed from PENDING only. A reference already awaiting verification
-   * must be verified or rejected first — otherwise a customer could swap
-   * the number out from under the owner mid-review.
-   */
-  /**
    * The PII-free payment state behind the customer's GCash screen.
    *
    * A separate method rather than reusing getPaymentForOrder, which
@@ -91,27 +90,28 @@ export const paymentService = {
    */
   async getPublicPaymentState(orderId: string) {
     const { order, payment } = await this.getPaymentForOrder(orderId);
-
-    return {
-      orderNumber: order.orderNumber,
-      status: order.status,
-      orderType: order.orderType,
-      paymentMethod: order.paymentMethod,
-      paymentStatus: order.paymentStatus,
-      totalAmount: toNumber(order.totalAmount),
-      referenceNumber: payment.referenceNumber,
-      rejectionReason: payment.rejectionReason,
-      timeSlot: order.timeSlot
-        ? { startTime: order.timeSlot.startTime, endTime: order.timeSlot.endTime }
-        : null,
-      items: order.items.map((item) => ({
-        name: item.product.name,
-        quantity: item.quantity,
-        price: toNumber(item.price),
-      })),
-    };
+    return toPublicPaymentState(order, payment);
   },
 
+  /**
+   * CUSTOMER action: submit (or resubmit) the GCash reference number.
+   *
+   * Allowed from PENDING only. A reference already awaiting verification
+   * must be verified or rejected first — otherwise a customer could swap
+   * the number out from under the owner mid-review.
+   *
+   * Returns the PII-free shape, not the whole order. This route is public,
+   * and it used to answer with customerName, customerPhone and
+   * deliveryAddress because toPaymentFlowResponse spreads the order
+   * wholesale. Nothing leaked to a third party — the caller already holds
+   * the UUID, and it is their own data — but it travelled the wire and sat
+   * in the browser for no reason, and the rule everywhere else in this
+   * codebase is that a public shape is built by allow-list.
+   *
+   * verify() and reject() keep the full shape on purpose: both are behind
+   * requireAdmin, and my mother looking at an order she is confirming
+   * should see who it is for.
+   */
   async submitReference(orderId: string, rawInput: unknown) {
     const input = submitPaymentReferenceSchema.parse(rawInput);
     const { order, payment } = await this.getPaymentForOrder(orderId);
@@ -174,7 +174,9 @@ export const paymentService = {
       );
     });
 
-    return toPaymentFlowResponse(updated);
+    // updateStatus includes the payment it just wrote, so this needs no
+    // second read.
+    return toPublicPaymentState(updated, updated.payment);
   },
 
   /**
@@ -318,6 +320,51 @@ export const paymentService = {
  * Shared response shaping for the payment flows: Decimals out, numbers in.
  * Mirrors toOrderResponse in order.service.ts.
  */
+/**
+ * The PII-free payment shape, for the two places a customer can reach:
+ * GET /api/orders/[id]/payment and the POST that submits a reference.
+ *
+ * Built by allow-list, never by deleting fields from the order — the same
+ * discipline as toPublicOrderResponse in order.service.ts. The difference
+ * matters: a field added to the schema next year cannot leak in here,
+ * whereas a delete-list silently stops covering it.
+ *
+ * `payment` is nullable because the Prisma include types it that way, even
+ * though every order created since task 3 has one in the same transaction.
+ */
+function toPublicPaymentState(
+  order: {
+    orderNumber: string;
+    status: OrderStatus;
+    orderType: OrderType;
+    paymentMethod: PaymentMethod;
+    paymentStatus: PaymentStatus;
+    totalAmount: unknown;
+    timeSlot: { startTime: Date; endTime: Date } | null;
+    items: { quantity: number; price: unknown; product: { name: string } }[];
+  },
+  payment: { referenceNumber: string | null; rejectionReason: string | null } | null,
+) {
+  return {
+    orderNumber: order.orderNumber,
+    status: order.status,
+    orderType: order.orderType,
+    paymentMethod: order.paymentMethod,
+    paymentStatus: order.paymentStatus,
+    totalAmount: toNumber(order.totalAmount),
+    referenceNumber: payment?.referenceNumber ?? null,
+    rejectionReason: payment?.rejectionReason ?? null,
+    timeSlot: order.timeSlot
+      ? { startTime: order.timeSlot.startTime, endTime: order.timeSlot.endTime }
+      : null,
+    items: order.items.map((item) => ({
+      name: item.product.name,
+      quantity: item.quantity,
+      price: toNumber(item.price),
+    })),
+  };
+}
+
 function toPaymentFlowResponse<
   T extends {
     totalAmount: unknown;
