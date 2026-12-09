@@ -22,6 +22,7 @@ plus a verification script in `scripts/`:
 | 9 | Seed script (the database split is deferred — see below) |
 | 10 | Checkout: form, slot picker, shared validation, failure handling |
 | 11 | GCash screen + public payment read |
+| 12 | Order tracking page |
 
 Backend is complete: 18 route handlers. 13 verification scripts, all passing.
 Run them all before starting anything below — they are the regression net.
@@ -131,12 +132,63 @@ Still to do here:
 
 ---
 
-## 12. Order tracking page (next)
+## 12. Order tracking page — done
 
-- `GET /api/orders/track/[orderNumber]` already returns a deliberately PII-free
-  shape — no name, phone or address. Do not add them back to make the page
-  friendlier; that endpoint is public and order numbers are sequential.
-- Show status, items, total, time slot, payment status.
+`app/track-order/page.tsx`, `components/track/TrackOrder.tsx`,
+`lib/order-status-display.ts`. 59 assertions in
+`scripts/verify-track-order.ts`; `manual-tests/track-order.md` for the rest.
+
+It had become load-bearing: checkout and the GCash screen both linked to
+`/track-order`, which 404ed.
+
+Decisions:
+- Server-rendered when the URL names an order, so the links from checkout and
+  payment land on a loaded page and the status survives JavaScript being off.
+  The form's own lookups are client-side.
+- A third status label map, for the customer rather than for my mother.
+- The timeline is built per order type and payment method. CANCELLED draws no
+  timeline.
+- Tracking cannot offer the payment form, because that needs the order UUID
+  and this route is keyed on the walkable order number.
+
+---
+
+## 13. The broken links in the navbar (next)
+
+Every page carries these and all three 404:
+
+- `/contact` — no page. The GCash screen says "message us" with nowhere to
+  point, so this one has a real job.
+- `/logo.png` — `public/` is empty. Needs an actual image from me;
+  `components/layout/Navbar.tsx` renders it with `next/image`.
+- `/track-order` — fixed by task 12.
+
+---
+
+## 14. Walk the whole thing in a browser
+
+Nothing in the customer path has been exercised by a human: menu, cart,
+checkout, GCash, tracking. Everything is verified below the React layer —
+schemas, services, routes, server-rendered HTML, 173 frontend assertions —
+and the clicking is not.
+
+In order: `manual-tests/checkout.md` (section 6), `manual-tests/gcash-payment.md`
+(section 3), `manual-tests/track-order.md`. Placing an order writes to
+production and messages my mother, so warn her first.
+
+Set `NEXT_PUBLIC_GCASH_NUMBER`, `_NAME` and `_QR_URL` before doing the GCash
+one, and scan the QR with a real GCash app.
+
+---
+
+## 15. Narrow the payment reference response
+
+`POST /api/orders/[id]/payment/reference` is public and returns the whole
+order, PII included, because `toPaymentFlowResponse` spreads it. The caller
+already holds the UUID so nothing leaks to a third party, but it contradicts
+the allow-list discipline used everywhere else. The GCash screen already
+ignores that response and refetches the public shape, so narrowing it should
+break nothing but `scripts/verify-payment-flow.ts` may need updating.
 
 ---
 
