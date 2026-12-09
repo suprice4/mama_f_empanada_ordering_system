@@ -24,6 +24,7 @@ plus a verification script in `scripts/`:
 | 11 | GCash screen + public payment read |
 | 12 | Order tracking page |
 | 13 | Broken links repaired + scripts/verify-links.ts |
+| 15 | Public payment POST no longer returns PII |
 
 Backend is complete: 18 route handlers. 13 verification scripts, all passing.
 Run them all before starting anything below — they are the regression net.
@@ -191,14 +192,14 @@ one, and scan the QR with a real GCash app.
 
 ---
 
-## 15. Narrow the payment reference response
+## 15. Narrow the payment reference response — done
 
-`POST /api/orders/[id]/payment/reference` is public and returns the whole
-order, PII included, because `toPaymentFlowResponse` spreads it. The caller
-already holds the UUID so nothing leaks to a third party, but it contradicts
-the allow-list discipline used everywhere else. The GCash screen already
-ignores that response and refetches the public shape, so narrowing it should
-break nothing but `scripts/verify-payment-flow.ts` may need updating.
+`submitReference` now returns the allow-listed `toPublicPaymentState` shape
+instead of the whole order. `verify()` and `reject()` keep the full shape on
+purpose — both are behind `requireAdmin` — and there is an assertion for that
+too, so narrowing one is not later mistaken for a job half finished.
+
+No caller read the old response, and `verify-payment-flow` passes unchanged.
 
 ---
 

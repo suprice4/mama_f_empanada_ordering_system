@@ -82,11 +82,9 @@ inlined at build time, not read per request.
 
 ## Known
 
-- **The POST to `/payment/reference` returns the whole order, PII included.**
-  It is the customer's own data and the UUID is the capability, so nothing
-  leaks to a third party — but it contradicts the allow-list discipline used
-  everywhere else, and the component deliberately ignores the response and
-  refetches the public shape instead. Worth narrowing in its own change.
+- The POST to `/payment/reference` used to return the whole order, PII
+  included. Narrowed to the allow-listed shape; `verify` and `reject` keep
+  the full one because they are admin-only. There are assertions for both.
 - No screenshot upload. `proofImageUrl` exists in the schema and the API
   accepts a URL, but there is no storage wired up, so the screen says to
   message it instead. Supabase Storage is the obvious home.
