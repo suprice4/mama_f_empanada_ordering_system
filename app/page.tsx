@@ -3,7 +3,7 @@ import { Container } from "@/components/ui/Container";
 
 export default function HomePage() {
   return (
-    <main className="bg-[#FFF8F1]">
+    <div className="bg-[#FFF8F1]">
       <section className="min-h-[calc(100vh-80px)] bg-[#FFF8F1]">
         <Container className="flex min-h-[calc(100vh-80px)] items-center">
         <div className="max-w-2xl">
@@ -35,6 +35,6 @@ export default function HomePage() {
         </div>
         </Container>
       </section>
-    </main>
+    </div>
   );
 }
