@@ -17,7 +17,7 @@ import "dotenv/config";
 import { prisma } from "../lib/prisma";
 
 /** Order numbers to remove, with their items, payment and attempts. */
-const ORDER_NUMBERS = ["MFE-000020", "MFE-000024", "MFE-000025"];
+const ORDER_NUMBERS: string[] = [];
 
 /**
  * Time slot ids to remove once nothing references them.
@@ -26,11 +26,7 @@ const ORDER_NUMBERS = ["MFE-000020", "MFE-000024", "MFE-000025"];
  * generating a UUID, so an unusable row ends up in the table. That is why
  * CLAUDE.md says to insert through scripts and use Studio only for viewing.
  */
-const TIME_SLOT_IDS = [
-  "", // the Prisma Studio row
-  "8f3da52a-6266-4c10-ab40-2583068f1fd4", // slots created while testing
-  "33ffbb86-9b8b-4e77-b4d8-d314ce3aecad",
-];
+const TIME_SLOT_IDS: string[] = [];
 
 const apply = process.argv.includes("--apply");
 
