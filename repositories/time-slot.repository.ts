@@ -85,6 +85,19 @@ export const timeSlotRepository = {
     });
   },
 
+  /**
+   * The furthest-out bookable slot, or null if there are none. The job
+   * turns this into a runway in days — the number that says how long the
+   * shop has before checkout goes empty.
+   */
+  async findLastBookable(now: Date) {
+    return prisma.timeSlot.findFirst({
+      where: { isAvailable: true, startTime: { gt: now } },
+      orderBy: { startTime: "desc" },
+      select: { id: true, startTime: true, endTime: true },
+    });
+  },
+
   async create(data: {
     startTime: Date;
     endTime: Date;

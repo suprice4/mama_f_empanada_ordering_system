@@ -261,8 +261,18 @@ and my mother cannot create a slot herself.
 
 Runway went from 6.0 days to 14.0 days, and now re-extends every night.
 
-Known gap: nothing alerts me if the cron itself stops running. 14 days is
-enough time to notice, but noticing is manual.
+The job also reports through Telegram now (`notifyRollover`), and the rule
+is what makes it useful: an alarm whenever the runway drops below 7 days, a
+single quiet line when slots were opened, and **silence when there was
+nothing to do**. The job runs nightly and usually has nothing to say; a
+message every morning would be noise in the chat she uses to run the shop,
+and noise is how a real alert gets ignored.
+
+Known gap, and it is a real one: a cron that never fires cannot alert
+anyone. This catches a job that runs and fails, not one that stopped being
+scheduled. The runway number in the quiet line is the signal — if it stops
+moving forward, something upstream is broken. The proper fix is an external
+pinger hitting the endpoint, so the watcher is not the thing being watched.
 
 ---
 

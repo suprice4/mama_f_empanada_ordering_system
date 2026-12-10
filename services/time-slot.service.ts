@@ -1,7 +1,7 @@
 import { timeSlotRepository } from "@/repositories/time-slot.repository";
 import { NotFoundError, ConflictError, ValidationError } from "@/lib/errors";
 import { getPaginationParams, buildPaginatedResponse } from "@/lib/pagination";
-import { DEFAULT_DAYS_AHEAD, plannedSlots } from "@/lib/shop-hours";
+import { DEFAULT_DAYS_AHEAD, LOW_RUNWAY_DAYS, plannedSlots } from "@/lib/shop-hours";
 import {
   createTimeSlotSchema,
   updateTimeSlotSchema,
@@ -62,11 +62,26 @@ export const timeSlotService = {
     }
 
     const bookable = await timeSlotRepository.countBookable(now);
+    const last = await timeSlotRepository.findLastBookable(now);
+
+    // The runway is the number that actually matters: how many days before
+    // checkout has nothing to offer. `created` and `bookable` are inputs to
+    // it, not the answer.
+    const runwayDays = last
+      ? (last.startTime.getTime() - now.getTime()) / 86_400_000
+      : 0;
 
     return {
       created: created.length,
       existing,
       bookable,
+      runwayDays: Math.round(runwayDays * 10) / 10,
+      lastSlotAt: last?.startTime.toISOString() ?? null,
+      // Healthy means the window reaches at least as far as the alarm
+      // threshold. Computed here rather than by each caller, so the route,
+      // the notification and the test cannot disagree about what "fine"
+      // means.
+      healthy: runwayDays >= LOW_RUNWAY_DAYS,
       // ISO strings rather than Dates: this is a response shape, and the
       // route serializes it.
       createdWindows: created.map((startTime) => startTime.toISOString()),

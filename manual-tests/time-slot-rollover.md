@@ -17,10 +17,17 @@ this job the runway was 6 days.
 npx tsx scripts/verify-rollover.ts
 ```
 
-10 assertions: it opens two weeks, a second run creates nothing, a slot
-switched off by hand stays off, and `countBookable` agrees with the public
-list. Run this before the manual steps — it covers the logic, the steps
-below cover the wiring.
+14 assertions: it opens two weeks, a second run creates nothing, a slot
+switched off by hand stays off, `countBookable` agrees with the public list,
+and a healthy run with nothing to do sends no Telegram message. Run this
+before the manual steps — it covers the logic, the steps below cover the
+wiring.
+
+To see the two Telegram messages for real (both carry made-up numbers):
+
+```
+npx tsx scripts/verify-rollover.ts --notify
+```
 
 ## Setup
 
@@ -56,7 +63,7 @@ Replace `YOUR_SECRET` with the value from `.env`:
 curl -s -X POST http://localhost:3000/api/cron/time-slots -H "Authorization: Bearer YOUR_SECRET"
 ```
 
-Expect `{"success":true,"data":{"created":N,"existing":M,"bookable":B,"createdWindows":[...]}}`.
+Expect `{"success":true,"data":{"created":N,"existing":M,"bookable":B,"runwayDays":13.9,"lastSlotAt":"...","healthy":true,"notified":true,"createdWindows":[...]}}`.
 On a freshly seeded database `created` is around 16; on a database already
 rolled over today it is `0`.
 
@@ -99,10 +106,36 @@ time-slot dropdown is populated.
 - Free tier runs cron jobs once a day, which is exactly what this needs:
   the window is two weeks, so even several missed days are harmless.
 
+## 8. What it tells her, and when
+
+The job now reports through Telegram instead of only the Vercel log. The
+rule is in `notificationService.notifyRollover`:
+
+| run | message |
+| --- | --- |
+| slots created, runway healthy | one quiet line: "2 new slot(s). Customers can now book up to Thu, 25 Dec." |
+| runway below `LOW_RUNWAY_DAYS` (7) | an alarm, every run until it is fixed |
+| nothing created, runway healthy | nothing at all |
+
+The third row is the important one. The job runs every night and usually
+has nothing to say; a message each morning would be noise in the chat she
+also uses to run the shop, and noise is how a real alert gets ignored.
+
+To see the alarm fire for real, switch off enough future slots that fewer
+than 7 days remain (through `PATCH /api/time-slots/:id/availability`), run
+step 3, and then switch them back on. Easier: `--notify` above, which sends
+both messages with made-up numbers.
+
+A failed notification never fails the job — the slots are already created,
+and a 500 would make Vercel report a broken cron for a run that worked.
+
 ## Known gaps
 
-- Nothing alerts me if the cron stops running. The runway is 14 days, so
-  there is time to notice, but noticing is still manual. A Telegram message
-  on each run is the obvious next step.
+- **A cron that never fires cannot alert anyone.** This catches a job that
+  runs and fails, not one that stopped being scheduled. The runway number in
+  the quiet line is the real signal: if it stops moving forward, something
+  upstream of this code is broken. A proper fix is an external pinger
+  (cron-job.org, UptimeRobot) hitting `/api/cron/time-slots` with the
+  secret, so the alert comes from outside the thing being watched.
 - The hours are fixed in `lib/shop-hours.ts`. She cannot change opening
   times herself; that needs a deploy.

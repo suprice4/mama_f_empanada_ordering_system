@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { timeSlotService } from "@/services/time-slot.service";
+import { notificationService } from "@/services/notification.service";
 import { successResponse } from "@/lib/api-response";
 import { handleApiError, UnauthorizedError, AuthConfigError } from "@/lib/errors";
 
@@ -31,7 +32,19 @@ async function runRollover(request: NextRequest) {
     // find when I ask "did it run, and did it do anything".
     console.log("[cron/time-slots]", JSON.stringify(result));
 
-    return successResponse(result);
+    // Awaited rather than deferred with after(): nothing is waiting on
+    // this response, and if the notification fails I want it in the same
+    // invocation's log as the run that produced it.
+    //
+    // A failed notification must NOT fail the job. The slots are already
+    // created, and a 500 here would make Vercel show a broken cron for a
+    // run that actually worked.
+    const notified = await notificationService.notifyRollover(result);
+    if (!notified.ok) {
+      console.error("[cron/time-slots] notification failed:", notified.error);
+    }
+
+    return successResponse({ ...result, notified: notified.ok });
   } catch (error) {
     return handleApiError(error);
   }

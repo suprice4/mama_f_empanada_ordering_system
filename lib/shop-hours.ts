@@ -35,6 +35,16 @@ export const DAILY_WINDOWS = [
 /** How many days ahead to keep slots open. */
 export const DEFAULT_DAYS_AHEAD = 14;
 
+/**
+ * Below this many days of runway, something is wrong and I want to be told.
+ *
+ * Half the window: a healthy rollover keeps 14 days open, so dropping to 7
+ * means the job has not done its work for a week. It is a wide margin on
+ * purpose — the alarm should fire with a week left to fix it, not on the
+ * morning the shop goes dead.
+ */
+export const LOW_RUNWAY_DAYS = 7;
+
 export type PlannedSlot = {
   startTime: Date;
   endTime: Date;

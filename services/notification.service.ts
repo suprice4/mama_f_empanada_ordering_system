@@ -51,6 +51,16 @@ function formatSlot(start: Date, end: Date): string {
   return `${day}, ${time(start)} – ${time(end)}`;
 }
 
+/** Just the day, for the rollover message: the hour is not the point. */
+function formatSlotDay(date: Date): string {
+  return date.toLocaleDateString("en-PH", {
+    timeZone: SHOP_TIME_ZONE,
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+  });
+}
+
 const STATUS_TEXT: Record<OrderStatus, string> = {
   PENDING: "Pending",
   AWAITING_PAYMENT_VERIFICATION: "Awaiting payment verification",
@@ -282,6 +292,67 @@ export const notificationService = {
       console.error("refreshOrderMessage failed:", message);
       return { ok: false, error: message };
     }
+  },
+
+  /**
+   * Reports a rollover run, but only when there is something to say.
+   *
+   * The job runs every night and the normal outcome is "two more days
+   * opened". A message for that every morning would be noise in the chat
+   * she also uses to run the shop, and noise is how a real alert gets
+   * ignored. So:
+   *
+   *   - runway below LOW_RUNWAY_DAYS -> ALARM, every run until it is fixed
+   *   - slots created, runway healthy -> one quiet line
+   *   - nothing created, runway healthy -> nothing at all
+   *
+   * The honest limit, written here so I do not forget it: a cron that
+   * never fires cannot send anything. This catches a job that is running
+   * and failing, not a job that stopped being scheduled. For that the
+   * runway in the message is the real signal — if the number stops going
+   * up, something is wrong upstream of this code.
+   */
+  async notifyRollover(result: {
+    created: number;
+    bookable: number;
+    runwayDays: number;
+    lastSlotAt: string | null;
+    healthy: boolean;
+  }) {
+    if (!isTelegramConfigured()) {
+      return { ok: false as const, error: "Telegram is not configured" };
+    }
+
+    if (result.healthy && result.created === 0) {
+      // Nothing happened and nothing is wrong. Staying quiet IS the
+      // behaviour here, so it reports a skip rather than a failure.
+      return { ok: true as const, skipped: true as const };
+    }
+
+    const until = result.lastSlotAt
+      ? formatSlotDay(new Date(result.lastSlotAt))
+      : "none";
+
+    const text = result.healthy
+      ? [
+          `\u{1F5D3} <b>Order times opened</b>`,
+          `${result.created} new slot(s). Customers can now book up to ${until}.`,
+        ].join("\n")
+      : [
+          `\u{26A0} <b>Order times are running out</b>`,
+          "",
+          `Only ${result.bookable} slot(s) left, the last on ${until}.`,
+          `That is ${result.runwayDays} day(s) of runway.`,
+          "",
+          "When they run out, the website cannot take any order at all.",
+          "Prince needs to look at this.",
+        ].join("\n");
+
+    const sent = await sendMessage({ text });
+
+    return sent.ok
+      ? { ok: true as const, skipped: false as const }
+      : { ok: false as const, error: sent.error };
   },
 
   /**

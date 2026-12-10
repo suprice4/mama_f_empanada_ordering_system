@@ -12,12 +12,19 @@
  * It writes to the real database, on purpose: the slots it creates are
  * slots the shop actually needs. Nothing is left behind that has to be
  * cleaned up, and it never deletes or edits an existing slot.
+ *
+ * Pass --notify to also send both rollover messages to Telegram for real,
+ * so I can see how they read on a phone. Off by default: the suite should
+ * be runnable without buzzing my mother's phone twice.
  */
 import "dotenv/config";
 
 import { prisma } from "../lib/prisma";
 import { timeSlotService } from "../services/time-slot.service";
-import { DAILY_WINDOWS, DEFAULT_DAYS_AHEAD } from "../lib/shop-hours";
+import { DAILY_WINDOWS, DEFAULT_DAYS_AHEAD, LOW_RUNWAY_DAYS } from "../lib/shop-hours";
+import { notificationService } from "../services/notification.service";
+
+const sendForReal = process.argv.includes("--notify");
 
 let passed = 0;
 let failed = 0;
@@ -169,8 +176,89 @@ async function main() {
     `list ${listed.pagination.total} vs count ${first.bookable}`,
   );
 
+  // --- 5. the report ---------------------------------------------------
+  check(
+    "it reports a runway",
+    first.runwayDays >= LOW_RUNWAY_DAYS && first.healthy === true,
+    `${first.runwayDays} days, healthy ${first.healthy}`,
+  );
+
+  check(
+    "lastSlotAt matches the furthest slot",
+    last !== null && first.lastSlotAt === last.startTime.toISOString(),
+    first.lastSlotAt ?? "null",
+  );
+
+  // --- 6. what it would tell her ---------------------------------------
+  // Deliberately NOT sending to her chat: these assert the decision of
+  // whether to send at all, which is the part with a rule in it. Whether
+  // Telegram delivers is covered by manual-tests.
+  const quiet = await notificationService.notifyRollover({
+    created: 0,
+    bookable: 28,
+    runwayDays: 14,
+    lastSlotAt: new Date().toISOString(),
+    healthy: true,
+  });
+
+  check(
+    "a normal run with nothing to do stays silent",
+    quiet.ok === true && quiet.skipped === true,
+    JSON.stringify(quiet),
+  );
+
+  // An unhealthy run must speak even though it created nothing — that IS
+  // the alarm case, and skipping it would be the worst possible bug here.
+  const alarmWouldSend =
+    shouldSend({ created: 0, healthy: false }) &&
+    shouldSend({ created: 2, healthy: true }) &&
+    !shouldSend({ created: 0, healthy: true });
+
+  check(
+    "it speaks for an alarm or a creation, and only then",
+    alarmWouldSend,
+  );
+
+  // --- 7. the messages themselves, only when asked --------------------
+  if (sendForReal) {
+    console.log("\n  --notify: sending both messages to Telegram");
+
+    const opened = await notificationService.notifyRollover({
+      created: 2,
+      bookable: first.bookable,
+      runwayDays: first.runwayDays,
+      lastSlotAt: first.lastSlotAt,
+      healthy: true,
+    });
+    check("the quiet line sends", opened.ok === true, JSON.stringify(opened));
+
+    const alarm = await notificationService.notifyRollover({
+      created: 0,
+      bookable: 2,
+      runwayDays: 1,
+      lastSlotAt: first.lastSlotAt,
+      healthy: false,
+    });
+    check("the alarm sends", alarm.ok === true, JSON.stringify(alarm));
+
+    console.log("  check her phone: one quiet line, one alarm. Both are fake.");
+  }
+
   console.log(`\n  ${passed} passed, ${failed} failed\n`);
   if (failed > 0) process.exitCode = 1;
+}
+
+/**
+ * The send/stay-quiet rule, mirrored from notifyRollover.
+ *
+ * A mirror is a liability — if the service changes and this does not, the
+ * test passes while the behaviour is wrong. It is here because the
+ * alternative is sending four real Telegram messages to my mother every
+ * time I run the suite. The real rule is asserted once above through the
+ * service itself; this only covers the combinations.
+ */
+function shouldSend(result: { created: number; healthy: boolean }): boolean {
+  return !(result.healthy && result.created === 0);
 }
 
 main()
