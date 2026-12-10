@@ -3,9 +3,9 @@
 Work through these in order, one at a time. Stop after each task so I can test and
 commit. Read `CLAUDE.md` first.
 
-## Done (Dec 6-9, 2026)
+## Done (Dec 6-10, 2026)
 
-Tasks 0-8 are finished and pushed, each with a manual test doc in `manual-tests/`
+Tasks 0-15 are finished and pushed, each with a manual test doc in `manual-tests/`
 plus a verification script in `scripts/`:
 
 | | |
@@ -25,6 +25,7 @@ plus a verification script in `scripts/`:
 | 12 | Order tracking page |
 | 13 | Broken links repaired + scripts/verify-links.ts |
 | 15 | Public payment POST no longer returns PII |
+| 14 | Walked the whole customer path in a browser (Dec 10) |
 
 Backend is complete: 18 route handlers. 13 verification scripts, all passing.
 Run them all before starting anything below — they are the regression net.
@@ -82,7 +83,7 @@ What that leaves standing, knowingly:
 
 ---
 
-## 10. Checkout — done, except for one path I could not verify
+## 10. Checkout — done, and walked in a browser (task 14)
 
 Built: `app/checkout/page.tsx` (Server Component shell),
 `components/checkout/CheckoutForm.tsx`, `lib/api-client.ts`, `lib/format.ts`.
@@ -106,7 +107,7 @@ Decisions in it, so they are not re-litigated:
 
 ---
 
-## 11. GCash screen — done, unverified in a browser
+## 11. GCash screen — done, and walked in a browser (task 14)
 
 `app/orders/[id]/payment/page.tsx`, `components/checkout/GcashPayment.tsx`,
 `lib/gcash.ts`, and a new public read: `GET /api/orders/[id]/payment` backed by
@@ -125,12 +126,15 @@ Decisions:
 - After submitting, the component refetches the public shape rather than
   reading the POST's response.
 
-Still to do here:
-- **Set `GCASH_NUMBER` / `_NAME` / `_QR_URL`.** Unset, the screen
-  tells customers to message instead. Needs Mama F's real QR, and somebody
-  has to scan it with a real GCash app.
-- No screenshot upload. `proofImageUrl` exists in the schema and the API takes
-  a URL, but no storage is wired up. Supabase Storage is the obvious home.
+`GCASH_NUMBER` / `_NAME` / `_QR_URL` are set locally and the QR has been
+scanned with a real GCash app — it resolves to her account. The QR is hosted
+in a public Supabase Storage bucket rather than committed, so it is
+replaceable without a deploy and stays out of a public repo. **Not yet set on
+Vercel** — see task 16.
+
+Still to do here: no screenshot upload. `proofImageUrl` exists in the schema
+and the API takes a URL, but no storage is wired up for customer uploads.
+Supabase Storage is the obvious home now that a bucket exists.
 
 ---
 
@@ -176,19 +180,38 @@ object. Confirmed it fails when a link breaks, by breaking one.
 
 ---
 
-## 14. Walk the whole thing in a browser (next)
+## 14. Walked the whole customer path — done, Dec 10 2026
 
-Nothing in the customer path has been exercised by a human: menu, cart,
-checkout, GCash, tracking. Everything is verified below the React layer —
-schemas, services, routes, server-rendered HTML, 195 frontend assertions —
-and the clicking is not.
+Menu, cart, checkout, GCash, tracking, all clicked on a real phone and a real
+Telegram account. It found two bugs that 195 assertions had not, and both are
+fixed:
 
-In order: `manual-tests/checkout.md` (section 6), `manual-tests/gcash-payment.md`
-(section 3), `manual-tests/track-order.md`. Placing an order writes to
-production and messages my mother, so warn her first.
+- **No notification when a GCash reference was submitted.** `notifyNewOrder`
+  fired at PENDING, where there correctly are no verify/reject buttons, and
+  nothing fired when the payment arrived. The money came in and the order sat
+  there. `notifyPaymentReference` now sends a second message — a new one, not
+  an edit, because Telegram does not notify about edits. Fixed in `8faea28`
+  and confirmed working on her phone.
+- **A full time slot came back after the 409 and stayed selected**, so the
+  retry failed identically — the opposite of what I had claimed. The slot list
+  does not exclude slots at capacity, so only the form can know which one
+  rejected it. Fixed in `50579a3`.
 
-Set `GCASH_NUMBER`, `_NAME` and `_QR_URL` before doing the GCash
-one, and scan the QR with a real GCash app.
+Smaller things it found:
+- The QR was 224px and could not be scanned without zooming. Now 288/320px
+  and opens full size.
+- GCash masks the payee name, so `GCASH_NAME` holds the masked string and the
+  label reads "GCash will show" rather than "Name".
+- The `GCASH_*` and `CONTACT_*` vars did not need `NEXT_PUBLIC_`: both are
+  read in Server Components. Vercel's warning prompted the check.
+
+What held up exactly as designed: validation, the pickup/delivery address
+drop, cancelled orders drawing no timeline, COD timelines omitting the payment
+step, server-rendered tracking with JavaScript off, the double-submit guard,
+the offline message, and the status wording.
+
+Prisma Studio shows timestamps in UTC, so anything before 8am Manila looks
+like the previous day. Not a bug; it cost confusion once.
 
 ---
 
@@ -200,6 +223,22 @@ purpose — both are behind `requireAdmin` — and there is an assertion for tha
 too, so narrowing one is not later mistaken for a job half finished.
 
 No caller read the old response, and `verify-payment-flow` passes unchanged.
+
+---
+
+## 16. Two things still outstanding (next)
+
+1. **Rename the env vars** in `.env` and in the Vercel dashboard — the six
+   `GCASH_*` / `CONTACT_*` names lost their `NEXT_PUBLIC_` prefix, so the old
+   names now resolve to nothing. Then **redeploy**: the deployed site has
+   never had any of these set, so its GCash and contact details are dark.
+2. **Re-test the slot-full case** against `50579a3` to confirm the slot now
+   disappears without a page refresh.
+
+Optional, not blocking: make `GET /api/time-slots` exclude slots already at
+capacity, so a full slot is never offered. It does not replace the client-side
+fix — someone can always take the last place while the form is open — but it
+would stop the common case from happening at all.
 
 ---
 
