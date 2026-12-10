@@ -164,16 +164,31 @@ export function GcashPayment({
                   </p>
                   <dl className="mt-4 space-y-2 text-[#3D2418]">
                     <div className="flex gap-3">
-                      <dt className="w-28 text-sm text-gray-600">Number</dt>
+                      <dt className="w-36 shrink-0 text-sm text-gray-600">Send to</dt>
                       <dd className="font-mono font-semibold">{gcash.accountNumber}</dd>
                     </div>
                     {gcash.accountName && (
                       <div className="flex gap-3">
-                        <dt className="w-28 text-sm text-gray-600">Name</dt>
+                        {/* "GCash will show", not "Name". GCash masks the
+                            recipient's name - FA***H GE******E C. - so the
+                            value here is the masked form, copied exactly,
+                            and a customer confirms it matches what their
+                            own app shows them. Under a bare "Name" label
+                            those asterisks read as corrupted text. */}
+                        <dt className="w-36 shrink-0 text-sm text-gray-600">
+                          GCash will show
+                        </dt>
                         <dd className="font-semibold">{gcash.accountName}</dd>
                       </div>
                     )}
                   </dl>
+
+                  {gcash.accountName && (
+                    <p className="mt-3 text-sm leading-6 text-gray-600">
+                      Check this matches before you send — it is how you know
+                      the number was typed correctly.
+                    </p>
+                  )}
 
                   {gcash.qrImageUrl && (
                     <div className="mt-6">

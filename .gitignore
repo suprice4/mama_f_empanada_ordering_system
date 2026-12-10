@@ -44,3 +44,10 @@ yarn-error.log*
 next-env.d.ts
 
 /lib/generated/prisma
+
+# Her GCash QR. The repo is public, and a QR committed here is permanently
+# attached to her name in git history, where it cannot be scrubbed easily.
+# It is not a secret - customers scan it - but it is her data, and it
+# should be replaceable. Host it instead and point
+# NEXT_PUBLIC_GCASH_QR_URL at that URL.
+/public/gcash-qr.png
