@@ -74,6 +74,17 @@ export const timeSlotRepository = {
     });
   },
 
+  /**
+   * How many slots are still bookable: future and switched on. The same
+   * condition the public list uses, as a plain count for the rollover
+   * job's report.
+   */
+  async countBookable(now: Date) {
+    return prisma.timeSlot.count({
+      where: { isAvailable: true, startTime: { gt: now } },
+    });
+  },
+
   async create(data: {
     startTime: Date;
     endTime: Date;

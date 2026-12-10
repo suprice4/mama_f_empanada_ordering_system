@@ -24,32 +24,17 @@
 import "dotenv/config";
 
 import { prisma } from "../lib/prisma";
+import { DEFAULT_DAYS_AHEAD, plannedSlots } from "../lib/shop-hours";
 
 const apply = process.argv.includes("--apply");
 const withFixtures = process.argv.includes("--fixtures");
 
 /**
- * The shop's hours, in Manila time.
- *
- * This is the part that bites. Prisma stores DateTime as UTC, and the
- * machine running this script decides what a bare `new Date(y, m, d, 10)`
- * means — 10am on my laptop is +08:00, but on Vercel's runners it is UTC,
- * so the same code would seed slots eight hours apart depending on where
- * it ran. So the offset is written out explicitly and never inferred.
- *
- * The Philippines has no daylight saving, so a fixed +08:00 is correct
- * year-round. That would not be safe for a shop in a DST country.
+ * The shop's hours now live in lib/shop-hours.ts, because the rollover job
+ * (POST /api/cron/time-slots) stamps out the same windows. Two copies of
+ * "the shop opens at 10 and at 4" would drift the first time the hours
+ * change, and the drift would show up as slots nobody expected.
  */
-const MANILA_OFFSET = "+08:00";
-
-/** Windows offered each day, as Manila wall-clock hours. */
-const DAILY_WINDOWS = [
-  { startHour: 10, endHour: 12, maxOrders: 5 },
-  { startHour: 16, endHour: 18, maxOrders: 5 },
-];
-
-/** How many days ahead to open slots for. */
-const DAYS_AHEAD = 7;
 
 const CATEGORIES = [
   { slug: "empanadas", name: "Empanadas", displayOrder: 1 },
@@ -105,37 +90,6 @@ const FIXTURE_PRODUCTS = [
     isArchived: true,
   },
 ];
-
-/** A Manila wall-clock time on a given date, as a real instant. */
-function manilaTime(date: Date, hour: number): Date {
-  const y = date.getUTCFullYear();
-  const m = String(date.getUTCMonth() + 1).padStart(2, "0");
-  const d = String(date.getUTCDate()).padStart(2, "0");
-  const h = String(hour).padStart(2, "0");
-  return new Date(`${y}-${m}-${d}T${h}:00:00.000${MANILA_OFFSET}`);
-}
-
-function plannedSlots() {
-  const slots: { startTime: Date; endTime: Date; maxOrders: number; displayOrder: number }[] = [];
-  const today = new Date();
-
-  for (let dayOffset = 1; dayOffset <= DAYS_AHEAD; dayOffset++) {
-    const day = new Date(today);
-    day.setUTCDate(day.getUTCDate() + dayOffset);
-
-    DAILY_WINDOWS.forEach((window, index) => {
-      slots.push({
-        startTime: manilaTime(day, window.startHour),
-        endTime: manilaTime(day, window.endHour),
-        maxOrders: window.maxOrders,
-        displayOrder: index,
-      });
-    });
-  }
-
-  // Slots starting from tomorrow only, so nothing seeded is already past.
-  return slots.filter((slot) => slot.startTime.getTime() > Date.now());
-}
 
 async function main() {
   console.log(
@@ -201,7 +155,7 @@ async function main() {
   }
 
   console.log("\n--- time slots ---");
-  const slots = plannedSlots();
+  const slots = plannedSlots(DEFAULT_DAYS_AHEAD);
   let created = 0;
   let existed = 0;
 

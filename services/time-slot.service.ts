@@ -1,6 +1,7 @@
 import { timeSlotRepository } from "@/repositories/time-slot.repository";
 import { NotFoundError, ConflictError, ValidationError } from "@/lib/errors";
 import { getPaginationParams, buildPaginatedResponse } from "@/lib/pagination";
+import { DEFAULT_DAYS_AHEAD, plannedSlots } from "@/lib/shop-hours";
 import {
   createTimeSlotSchema,
   updateTimeSlotSchema,
@@ -15,6 +16,63 @@ import {
  * already has orders can never be hard deleted at all (see deleteTimeSlot).
  */
 export const timeSlotService = {
+  /**
+   * Keeps a rolling window of bookable slots open.
+   *
+   * Why this exists: the seed script created seven days of slots once, and
+   * nothing created any after that. On the seventh day the shop would have
+   * silently stopped taking orders — the menu still loads, the cart still
+   * works, and checkout just says there are no available times. No error,
+   * no alert, orders simply stop. My mother has no way to create a slot
+   * herself, so it would have stayed broken until I noticed.
+   *
+   * Idempotent, and that is the whole design. It asks for every window
+   * that should exist in the next `daysAhead` days and creates only the
+   * ones missing, so running it twice an hour or once a week both end in
+   * the same state. There is no bookkeeping of "when did I last run",
+   * which is the part that usually rots.
+   *
+   * It never touches an existing slot. If my mother switched one off, or
+   * changed its capacity, re-running must not undo that — the same reason
+   * seed.ts upserts with `update: {}`.
+   */
+  async ensureRollingWindow(options: { daysAhead?: number; now?: Date } = {}) {
+    const now = options.now ?? new Date();
+    const planned = plannedSlots(options.daysAhead ?? DEFAULT_DAYS_AHEAD, now);
+
+    const created: Date[] = [];
+    let existing = 0;
+
+    for (const slot of planned) {
+      // One lookup per window rather than a bulk insert with skipDuplicates:
+      // the number of windows is small (two a day), and this reports which
+      // slots were actually new, which is what makes the job's log useful.
+      const found = await timeSlotRepository.findByWindow(
+        slot.startTime,
+        slot.endTime,
+      );
+
+      if (found) {
+        existing++;
+        continue;
+      }
+
+      await timeSlotRepository.create(slot);
+      created.push(slot.startTime);
+    }
+
+    const bookable = await timeSlotRepository.countBookable(now);
+
+    return {
+      created: created.length,
+      existing,
+      bookable,
+      // ISO strings rather than Dates: this is a response shape, and the
+      // route serializes it.
+      createdWindows: created.map((startTime) => startTime.toISOString()),
+    };
+  },
+
   /**
    * Default view is the public/customer one: only slots that are still
    * bookable (future AND available). Either flag switches to the admin
