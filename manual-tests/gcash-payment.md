@@ -20,9 +20,9 @@ The screen reads three optional env vars. Test both states.
 
 | | Do | Expect |
 | --- | --- | --- |
-| 0.1 | With `NEXT_PUBLIC_GCASH_NUMBER` unset, open the payment page | "The shop's GCash details are not set up yet. Please message us…" — and the reference form is still there, so a customer who paid by other means is not stuck |
-| 0.2 | Set `NEXT_PUBLIC_GCASH_NUMBER` and `NEXT_PUBLIC_GCASH_NAME`, restart `npm run dev` | The number and name appear, with the amount to send |
-| 0.3 | Put a QR image in `public/` and set `NEXT_PUBLIC_GCASH_QR_URL="/gcash-qr.png"` | The QR renders at a scannable size |
+| 0.1 | With `GCASH_NUMBER` unset, open the payment page | "The shop's GCash details are not set up yet. Please message us…" — and the reference form is still there, so a customer who paid by other means is not stuck |
+| 0.2 | Set `GCASH_NUMBER` and `GCASH_NAME`, restart `npm run dev` | The number and name appear, with the amount to send |
+| 0.3 | Put a QR image in `public/` and set `GCASH_QR_URL="/gcash-qr.png"` | The QR renders at a scannable size |
 | 0.4 | Scan it with a real GCash app | It resolves to the right account. **Nobody has verified this yet** |
 
 Restart the dev server after changing any of them — `NEXT_PUBLIC_` values are

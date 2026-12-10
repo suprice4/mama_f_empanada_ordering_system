@@ -126,7 +126,7 @@ Decisions:
   reading the POST's response.
 
 Still to do here:
-- **Set `NEXT_PUBLIC_GCASH_NUMBER` / `_NAME` / `_QR_URL`.** Unset, the screen
+- **Set `GCASH_NUMBER` / `_NAME` / `_QR_URL`.** Unset, the screen
   tells customers to message instead. Needs Mama F's real QR, and somebody
   has to scan it with a real GCash app.
 - No screenshot upload. `proofImageUrl` exists in the schema and the API takes
@@ -160,7 +160,7 @@ Decisions:
 Four things 404ed or did nothing, on every page, and neither tsc nor eslint
 can see any of it because a `href` is just a string to both:
 
-- `/contact` had no page. It now reads `NEXT_PUBLIC_CONTACT_*` and says so
+- `/contact` had no page. It now reads `CONTACT_*` and says so
   honestly when unset. **Set those** — the GCash screen says "message us"
   when payment details are missing and needs somewhere to point.
 - `/logo.png` had never existed. `public/` has been empty since `ade0a83`.
@@ -187,7 +187,7 @@ In order: `manual-tests/checkout.md` (section 6), `manual-tests/gcash-payment.md
 (section 3), `manual-tests/track-order.md`. Placing an order writes to
 production and messages my mother, so warn her first.
 
-Set `NEXT_PUBLIC_GCASH_NUMBER`, `_NAME` and `_QR_URL` before doing the GCash
+Set `GCASH_NUMBER`, `_NAME` and `_QR_URL` before doing the GCash
 one, and scan the QR with a real GCash app.
 
 ---

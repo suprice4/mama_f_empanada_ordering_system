@@ -70,8 +70,16 @@ This is the one worth the effort. It is the normal case, not the edge case.
 | 6.1 | Pick a slot with `maxOrders: 5`. Place 5 orders into it (or set `maxOrders: 1` through the admin route and place one) | The slot is now full |
 | 6.2 | In a second tab, open checkout with the form already filled and that same slot selected, then submit | "That time slot just filled up. Please pick another one — your cart is safe." |
 | 6.3 | Check the cart | **Still full.** Nothing was lost |
-| 6.4 | Check the slot list | Reloaded, and the full slot is gone from it |
+| 6.4 | Check the slot list | Reloaded, and the full slot is gone from it — **without** needing a page refresh |
 | 6.5 | Check the selection | Cleared, so pressing the button again cannot resubmit the dead slot |
+
+On 6.4: the slot disappears because the form removes it, not because the API
+stopped returning it. `GET /api/time-slots` serves future, available slots and
+does **not** exclude ones at capacity — capacity is a count of live orders,
+not a field on the slot. So the refetch brings the full slot straight back,
+and only the form knows which slot just rejected it. This was wrong in the
+first version: the slot came back, stayed selected, and the retry failed
+identically.
 | 6.6 | Pick another slot and submit | The order goes through |
 
 ## 7. Other failures

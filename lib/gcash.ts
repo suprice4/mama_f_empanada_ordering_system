@@ -5,13 +5,24 @@
  * GCash app and types the reference number back to us, so all this needs
  * to do is show them where to send it.
  *
- * NEXT_PUBLIC_ because these are read in the browser. That prefix is the
- * part worth understanding: it means Next inlines the value into the
- * JavaScript bundle at build time, so anything behind it is **published**,
- * not configured. That is fine here — an account name, a mobile number
- * and a QR image are exactly what a shop prints on a poster. It would be
- * catastrophic for a secret, and the prefix is the only thing standing
- * between the two.
+ * These are read on the server only — this function is called from
+ * app/orders/[id]/payment/page.tsx, which is a Server Component, and the
+ * values travel to the browser as props. So they do NOT carry the
+ * NEXT_PUBLIC_ prefix, and that distinction is worth understanding.
+ *
+ * NEXT_PUBLIC_ does not mean "this value is allowed to be seen". It means
+ * Next inlines the value into the JavaScript bundle at build time, for
+ * code that runs in the browser. Anything behind it is published whether
+ * or not it is ever rendered.
+ *
+ * These values do end up visible — a customer has to read the GCash
+ * number — but they get there by being rendered, which is a different
+ * route with two advantages: nothing unused is shipped, and the value is
+ * read from the environment at request time rather than frozen into a
+ * bundle at build time.
+ *
+ * They were NEXT_PUBLIC_ at first. Vercel's own warning about the prefix
+ * is what prompted checking, and it was right.
  */
 export type GcashDetails = {
   accountName: string | null;
@@ -21,9 +32,9 @@ export type GcashDetails = {
 };
 
 export function getGcashDetails(): GcashDetails {
-  const accountName = process.env.NEXT_PUBLIC_GCASH_NAME?.trim() || null;
-  const accountNumber = process.env.NEXT_PUBLIC_GCASH_NUMBER?.trim() || null;
-  const qrImageUrl = process.env.NEXT_PUBLIC_GCASH_QR_URL?.trim() || null;
+  const accountName = process.env.GCASH_NAME?.trim() || null;
+  const accountNumber = process.env.GCASH_NUMBER?.trim() || null;
+  const qrImageUrl = process.env.GCASH_QR_URL?.trim() || null;
 
   return {
     accountName,

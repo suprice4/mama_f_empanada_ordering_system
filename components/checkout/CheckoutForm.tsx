@@ -169,7 +169,24 @@ export function CheckoutForm() {
       const mapped = checkoutErrorMessage(result);
       setFormError(mapped.message);
       setCanRetry(mapped.recoverable);
-      if (mapped.refetchSlots) applySlots(await fetchSlots(), { keepSelection: true });
+      if (mapped.refetchSlots) {
+        // The slot that just failed is dropped by hand, and this is the
+        // part I got wrong first time round.
+        //
+        // GET /api/time-slots returns future, available slots; it does NOT
+        // exclude slots that are already at capacity, because capacity is
+        // a count of live orders and not a field on the slot. So refetching
+        // brought the full slot straight back, it stayed selected, and
+        // pressing the button again failed in exactly the same way. The
+        // refetch was real and the list was fresh — it just could not know
+        // which slot had rejected us. Only this function knows that.
+        const deadSlotId = timeSlotId;
+        applySlots(await fetchSlots(), { keepSelection: true });
+        setSlots((current) =>
+          current ? current.filter((slot) => slot.id !== deadSlotId) : current,
+        );
+        setTimeSlotId((current) => (current === deadSlotId ? "" : current));
+      }
       return;
     }
 
