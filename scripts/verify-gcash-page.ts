@@ -16,6 +16,7 @@ import "dotenv/config";
 
 import { prisma } from "../lib/prisma";
 import { getGcashDetails } from "../lib/gcash";
+import { buildOrderButtons } from "../services/notification.service";
 import { orderService } from "../services/order.service";
 import { paymentService } from "../services/payment.service";
 import { submitPaymentReferenceSchema } from "../validations/order.validation";
@@ -88,6 +89,22 @@ async function main() {
     check("referenceNumber is null before paying", fresh.referenceNumber === null);
     check("rejectionReason is null before paying", fresh.rejectionReason === null);
 
+    // The buttons my mother actually sees. This block exists because the
+    // GCash flow was broken in practice: the only notification was sent at
+    // PENDING, where there are correctly no verify/reject buttons, and
+    // nothing notified her when the reference arrived. So the payment sat
+    // unverified with no way to act on it.
+    console.log("");
+    console.log("=== her buttons, before the payment ===");
+    const pendingButtons = buildOrderButtons(await orderService.getOrderById(order.id))
+      .flat()
+      .map((button) => button.callback_data);
+    check(
+      "PENDING offers no verify/reject, because there is nothing to verify",
+      !pendingButtons.some((data) => data.startsWith("pv:") || data.startsWith("pr:")),
+      pendingButtons.join(" "),
+    );
+
     console.log("\n=== submitting a reference ===");
     // Parsed exactly as the form does, including the transform.
     const parsed = submitPaymentReferenceSchema.parse({ referenceNumber: ` ${REFERENCE} ` });
@@ -126,6 +143,25 @@ async function main() {
       submitted.referenceNumber === REFERENCE,
     );
     check("still no PII", PII_FIELDS.every((f) => !(f in submitted)));
+
+    console.log("");
+    console.log("=== her buttons, once the payment is in ===");
+    const awaitingButtons = buildOrderButtons(await orderService.getOrderById(order.id))
+      .flat()
+      .map((button) => button.callback_data);
+    check(
+      "a verify button now exists",
+      awaitingButtons.some((data) => data.startsWith("pv:")),
+      awaitingButtons.join(" "),
+    );
+    check(
+      "and two reject buttons, so the reason tells the customer what to fix",
+      awaitingButtons.filter((data) => data.startsWith("pr:")).length === 2,
+    );
+    check(
+      "the message text shows the reference rather than 'none submitted'",
+      (await orderService.getOrderById(order.id)).payment?.referenceNumber === REFERENCE,
+    );
 
     console.log("\n=== rejection, and the reason reaching the customer ===");
     await paymentService.reject(order.id, {

@@ -213,6 +213,48 @@ export const notificationService = {
   },
 
   /**
+   * Announces that a customer has submitted a GCash reference.
+   *
+   * This was missing, and it broke the GCash flow in practice. The only
+   * notification was notifyNewOrder, sent while the order is still PENDING
+   * — so the message said "No reference submitted yet" and carried no
+   * verify/reject buttons, because buildOrderButtons only offers those
+   * once the status is AWAITING_PAYMENT_VERIFICATION. When the customer
+   * then paid, nothing told my mother. The money arrived and the order sat
+   * there, and the only way she saw the reference was by pressing an
+   * unrelated button, which happens to refresh the message.
+   *
+   * A NEW message rather than editing the old one, deliberately: editing
+   * is silent. Telegram does not notify anyone about an edit, so she would
+   * have to already be looking at the chat to notice. A payment waiting on
+   * her is exactly the thing that must buzz her phone.
+   *
+   * The buttons come from the same builder as everywhere else, so the
+   * verify and reject actions appear automatically now that the status has
+   * moved.
+   */
+  async notifyPaymentReference(
+    orderId: string,
+  ): Promise<{ ok: boolean; error?: string }> {
+    if (!isTelegramConfigured()) {
+      return { ok: false, error: "Telegram is not configured" };
+    }
+
+    try {
+      const order = await orderService.getOrderById(orderId);
+      const result = await sendMessage({
+        text: `💸 <b>Payment submitted</b>\n\n${buildOrderMessage(order)}`,
+        buttons: buildOrderButtons(order),
+      });
+      return result.ok ? { ok: true } : { ok: false, error: result.error };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.error("notifyPaymentReference failed:", message);
+      return { ok: false, error: message };
+    }
+  },
+
+  /**
    * Rewrites an existing message after a button press, so the text and the
    * buttons match the order's new state rather than offering a move that is
    * no longer legal.

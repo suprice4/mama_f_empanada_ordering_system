@@ -176,15 +176,34 @@ export function GcashPayment({
                   </dl>
 
                   {gcash.qrImageUrl && (
-                    // A plain img, not next/image: the QR comes from an
-                    // env var, and next/image needs every remote host
-                    // declared in next.config.ts at build time.
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={gcash.qrImageUrl}
-                      alt="GCash QR code for Mama F Empanada"
-                      className="mt-6 h-56 w-56 rounded-xl border border-orange-100 bg-white object-contain p-2"
-                    />
+                    <div className="mt-6">
+                      {/* Opens the raw image in a new tab, because a QR has
+                          to be scannable and the page cannot know how big
+                          that needs to be. 224px was too small to scan on
+                          a real phone - it only worked after zooming in. */}
+                      <a
+                        href={gcash.qrImageUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-block"
+                      >
+                        {/* A plain img, not next/image: the QR comes from an
+                            env var, and next/image needs every remote host
+                            declared in next.config.ts at build time. */}
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={gcash.qrImageUrl}
+                          alt="GCash QR code for Mama F Empanada"
+                          // Bigger, and square-cropped to the shorter side
+                          // so a screenshot with surrounding chrome still
+                          // fills the box rather than shrinking to fit it.
+                          className="h-72 w-72 rounded-xl border border-orange-100 bg-white object-contain p-3 sm:h-80 sm:w-80"
+                        />
+                      </a>
+                      <p className="mt-2 text-xs text-gray-500">
+                        Trouble scanning? Tap the code to open it full size.
+                      </p>
+                    </div>
                   )}
                 </>
               )}

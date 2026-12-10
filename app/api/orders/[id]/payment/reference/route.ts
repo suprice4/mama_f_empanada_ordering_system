@@ -1,5 +1,6 @@
-import { NextRequest } from "next/server";
+import { NextRequest, after } from "next/server";
 import { paymentService } from "@/services/payment.service";
+import { notificationService } from "@/services/notification.service";
 import { orderIdParamSchema } from "@/validations/order.validation";
 import { successResponse } from "@/lib/api-response";
 import { handleApiError } from "@/lib/errors";
@@ -29,6 +30,24 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     const body = await request.json();
 
     const order = await paymentService.submitReference(id, body);
+
+    // Tell the shop owner, AFTER the customer has their response — same
+    // reasoning as POST /api/orders: the payment is already recorded, so
+    // nothing in here can change the outcome, and a slow Telegram call
+    // must not sit in the customer's wait.
+    //
+    // Deliberately here and not inside paymentService.submitReference: the
+    // verification scripts call that service directly, and putting it
+    // there would make every test run message my mother for real.
+    after(async () => {
+      const result = await notificationService.notifyPaymentReference(id);
+      if (!result.ok) {
+        console.error(
+          `Telegram payment notification failed for ${order.orderNumber}: ${result.error}`,
+        );
+      }
+    });
+
     return successResponse(order);
   } catch (error) {
     return handleApiError(error);
