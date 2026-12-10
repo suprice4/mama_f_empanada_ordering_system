@@ -12,9 +12,10 @@ import { CALLBACK_DATA_MAX_BYTES } from "@/lib/telegram";
  *
  * so every status gets a one-character code. The encoded form is
  *
- *   "s:<code>:<uuid>"   change status   -> 41 bytes
- *   "pv:<uuid>"         verify payment  -> 39 bytes
- *   "pr:<uuid>"         reject payment  -> 39 bytes
+ *   "s:<code>:<uuid>"   change status      -> 41 bytes
+ *   "pv:<uuid>"         verify payment     -> 39 bytes
+ *   "pr:<uuid>"         reject payment     -> 39 bytes
+ *   "pa:<uuid>"         toggle a product   -> 39 bytes
  *
  * The codes are part of a wire format: a message sent yesterday still has
  * buttons carrying them. Never REUSE a code for a different status — add a
@@ -57,11 +58,22 @@ export type RejectionReasonCode = keyof typeof REJECTION_REASONS;
 
 export type CallbackAction =
   | { kind: "status"; orderId: string; status: OrderStatus }
+  | { kind: "toggleProduct"; productId: string }
   | { kind: "verifyPayment"; orderId: string }
   | { kind: "rejectPayment"; orderId: string; reason: string };
 
 export function encodeStatusCallback(orderId: string, status: OrderStatus): string {
   return `s:${STATUS_TO_CODE[status]}:${orderId}`;
+}
+
+/**
+ * Toggle, not "set to X": the button carries no desired value, only which
+ * product. If it encoded `set available` and she pressed a stale button
+ * from yesterday's message, it would re-apply yesterday's intent. A toggle
+ * always acts on the row as it is now.
+ */
+export function encodeToggleProductCallback(productId: string): string {
+  return `pa:${productId}`;
 }
 
 export function encodeVerifyPaymentCallback(orderId: string): string {
@@ -85,6 +97,10 @@ export function encodeRejectPaymentCallback(
  */
 export function decodeCallbackData(data: string): CallbackAction | null {
   const parts = data.split(":");
+
+  if (parts[0] === "pa" && parts.length === 2 && parts[1]) {
+    return { kind: "toggleProduct", productId: parts[1] };
+  }
 
   if (parts[0] === "pv" && parts.length === 2 && parts[1]) {
     return { kind: "verifyPayment", orderId: parts[1] };

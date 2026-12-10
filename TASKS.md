@@ -226,19 +226,77 @@ No caller read the old response, and `verify-payment-flow` passes unchanged.
 
 ---
 
-## 16. Two things still outstanding (next)
+## 16. Two things still outstanding
 
-1. **Rename the env vars** in `.env` and in the Vercel dashboard — the six
-   `GCASH_*` / `CONTACT_*` names lost their `NEXT_PUBLIC_` prefix, so the old
-   names now resolve to nothing. Then **redeploy**: the deployed site has
-   never had any of these set, so its GCash and contact details are dark.
+1. ~~**Rename the env vars**~~ — done, renamed and redeployed.
 2. **Re-test the slot-full case** against `50579a3` to confirm the slot now
-   disappears without a page refresh.
+   disappears without a page refresh. (Still yours to do in a browser.)
 
 Optional, not blocking: make `GET /api/time-slots` exclude slots already at
 capacity, so a full slot is never offered. It does not replace the client-side
 fix — someone can always take the last place while the form is open — but it
 would stop the common case from happening at all.
+
+---
+
+## 17. Rolling time slots — done, Dec 10 2026
+
+The shop was 6 days from going silently dead. The seed script opened slots
+once; nothing opened any after. When the last one passed, checkout would have
+said "There are no available times right now" forever — no error, no alert,
+and my mother cannot create a slot herself.
+
+- `lib/shop-hours.ts` — the shop's hours in one place (`MANILA_OFFSET`,
+  `DAILY_WINDOWS`, `DEFAULT_DAYS_AHEAD = 14`, `plannedSlots`). `scripts/seed.ts`
+  now imports it instead of keeping its own copy.
+- `timeSlotService.ensureRollingWindow()` — creates only the windows missing
+  from the next 14 days. Idempotent with no "last run" bookkeeping, which is
+  the part that usually rots, and it never touches an existing slot.
+- `timeSlotRepository.countBookable(now)` — the number in the job's report.
+- `POST|GET /api/cron/time-slots` — guarded by `CRON_SECRET`, not
+  `requireAdmin`: cron has no Supabase session and never will. Fails closed
+  with no secret set.
+- `vercel.json` — `0 17 * * *`, which is 1:00 AM Manila, daily.
+- `scripts/verify-rollover.ts` — 10 assertions. `manual-tests/time-slot-rollover.md`.
+
+Runway went from 6.0 days to 14.0 days, and now re-extends every night.
+
+Known gap: nothing alerts me if the cron itself stops running. 14 days is
+enough time to notice, but noticing is manual.
+
+---
+
+## 18. Product availability she can control — done, Dec 10 2026
+
+`isAvailable` existed from day one, but the only way to flip it was `PATCH
+/api/products/:id/availability` with an admin bearer token — my laptop. So
+when she ran out of ham and cheese on a Saturday, the site kept selling it.
+
+She sends `/menu` to the bot and gets one message with a button per
+product. Tapping one marks it sold out or puts it back on sale, and the
+message rewrites itself in place.
+
+- `productRepository.findOwnerMenuProducts()` — every live product,
+  available or not. Not `findMenuProducts`, which hides unavailable ones
+  because that one serves the customer; she needs to see the switched-off
+  ones to switch them back on.
+- `productService.getOwnerMenu()` / `toggleAvailability(id)`. A **toggle**,
+  not a setter: the button has no idea what the current value is, and a
+  stale button from yesterday carrying "set available" would re-apply
+  yesterday's intent.
+- `encodeToggleProductCallback` -> `pa:<uuid>`, 39 of Telegram's 64 bytes.
+- `notificationService.sendProductMenu` / `refreshProductMenu`. The refresh
+  edits in place, because an edit sends no notification and she is already
+  looking at the message.
+- The webhook now handles typed commands at all — `/menu`, `/help`, and a
+  help reply to anything else. A message from a chat that is not hers gets
+  no reply whatsoever.
+- `telegram-setup.ts set-commands` registers `/menu` in Telegram's command
+  button, so she does not have to remember it.
+- `scripts/verify-product-toggle.ts` — 13 assertions.
+  `manual-tests/product-availability.md`.
+
+Still mine to do: prices, adding products, descriptions.
 
 ---
 

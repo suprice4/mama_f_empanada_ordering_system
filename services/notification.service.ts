@@ -1,4 +1,5 @@
 import { orderService } from "@/services/order.service";
+import { productService } from "@/services/product.service";
 import { allowedNextStatuses } from "@/lib/order-status";
 import {
   sendMessage,
@@ -11,6 +12,7 @@ import {
   encodeStatusCallback,
   encodeVerifyPaymentCallback,
   encodeRejectPaymentCallback,
+  encodeToggleProductCallback,
   STATUS_BUTTON_LABEL,
 } from "@/lib/telegram-callback";
 import type { OrderStatus } from "@/lib/generated/prisma/client";
@@ -281,4 +283,117 @@ export const notificationService = {
       return { ok: false, error: message };
     }
   },
+
+  /**
+   * Sends her the menu with a toggle button per product.
+   *
+   * This is the answer to a real gap: `isAvailable` existed from the
+   * start, but the only way to change it was PATCH
+   * /api/products/:id/availability with an admin bearer token — my laptop,
+   * in other words. So when she ran out of ham and cheese on a Saturday,
+   * the site kept selling it. Telegram is already her admin screen; this
+   * makes the switch reachable from it.
+   *
+   * A fresh message each time rather than editing an old one, because
+   * /menu is how she asks for it and an edit somewhere up the chat is not
+   * an answer.
+   */
+  async sendProductMenu(chatId?: string) {
+    if (!isTelegramConfigured()) {
+      return { ok: false as const, error: "Telegram is not configured" };
+    }
+
+    const products = await productService.getOwnerMenu();
+
+    const result = await sendMessage({
+      chatId,
+      text: buildMenuMessage(products),
+      buttons: buildMenuButtons(products),
+    });
+
+    return result.ok ? { ok: true as const } : { ok: false as const, error: result.error };
+  },
+
+  /**
+   * Rewrites the menu message in place after a toggle, so the buttons show
+   * the state she just set.
+   *
+   * In place, unlike a payment notification: she is looking at this
+   * message right now, so the change belongs where her eyes already are. A
+   * Telegram edit does not push a notification, which is exactly right
+   * here and exactly wrong for a new order.
+   */
+  async refreshProductMenu(options: {
+    chatId: string;
+    messageId: number;
+    prefix?: string;
+  }) {
+    if (!isTelegramConfigured()) {
+      return { ok: false as const, error: "Telegram is not configured" };
+    }
+
+    try {
+      const products = await productService.getOwnerMenu();
+      const body = buildMenuMessage(products);
+
+      const result = await editMessage({
+        chatId: options.chatId,
+        messageId: options.messageId,
+        text: options.prefix
+          ? `${escapeHtml(options.prefix)}\n\n${body}`
+          : body,
+        buttons: buildMenuButtons(products),
+      });
+
+      return result.ok ? { ok: true as const } : { ok: false as const, error: result.error };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.error("refreshProductMenu failed:", message);
+      return { ok: false as const, error: message };
+    }
+  },
 };
+
+type OwnerMenuProduct = Awaited<ReturnType<typeof productService.getOwnerMenu>>[number];
+
+/** The menu as text: what is on sale and what is switched off. */
+function buildMenuMessage(products: OwnerMenuProduct[]): string {
+  if (products.length === 0) {
+    return "🧾 <b>Menu</b>\n\nThere are no products yet.";
+  }
+
+  const lines = products.map((product) => {
+    const mark = product.isAvailable ? "✅" : "🚫";
+    const state = product.isAvailable ? "on sale" : "sold out";
+    return `${mark} <b>${escapeHtml(product.name)}</b> — ${formatPeso(product.price)} (${state})`;
+  });
+
+  const soldOut = products.filter((product) => !product.isAvailable).length;
+
+  return [
+    "🧾 <b>Menu</b>",
+    "",
+    ...lines,
+    "",
+    soldOut > 0
+      ? `${soldOut} item(s) hidden from the website right now.`
+      : "Everything is on sale.",
+    "Tap an item to switch it on or off.",
+  ].join("\n");
+}
+
+/**
+ * One button per product, one per row.
+ *
+ * One per row on purpose: the label has to carry the name AND the state,
+ * and two of those side by side are unreadable on a phone. She is tapping
+ * this with one hand in a kitchen.
+ */
+function buildMenuButtons(products: OwnerMenuProduct[]): InlineKeyboardButton[][] {
+  return products.map((product) => [
+    {
+      text: `${product.isAvailable ? "🚫 Mark sold out" : "✅ Put on sale"} — ${product.name}`,
+      callback_data: encodeToggleProductCallback(product.id),
+    },
+  ]);
+}

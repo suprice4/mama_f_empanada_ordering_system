@@ -177,6 +177,17 @@ export async function setWebhook(options: {
   });
 }
 
+/**
+ * Registers the bot's command list, so /menu appears in Telegram's own
+ * command button instead of being something she has to remember and type
+ * correctly. Run once per bot; it is not per-message.
+ */
+export async function setMyCommands(
+  commands: { command: string; description: string }[],
+): Promise<TelegramResult> {
+  return callTelegram("setMyCommands", { commands });
+}
+
 export async function deleteWebhook(): Promise<TelegramResult> {
   return callTelegram("deleteWebhook", { drop_pending_updates: true });
 }

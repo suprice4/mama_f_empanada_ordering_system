@@ -19,6 +19,27 @@ export const productRepository = {
     });
   },
 
+  /**
+   * The owner's view of the menu: every live product, available or not.
+   *
+   * Not the same as findMenuProducts, which hides unavailable ones because
+   * that is the customer's list. She needs to see the switched-off ones —
+   * they are exactly the ones she wants to switch back on.
+   */
+  async findOwnerMenuProducts() {
+    return prisma.product.findMany({
+      where: {
+        isArchived: false,
+        category: { isArchived: false },
+      },
+      orderBy: [
+        { category: { displayOrder: "asc" } },
+        { displayOrder: "asc" },
+      ],
+      include: { category: true },
+    });
+  },
+
   async findMenuProducts() {
     return prisma.product.findMany({
       where: {

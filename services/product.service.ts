@@ -1,7 +1,7 @@
 import { productRepository } from "@/repositories/product.repository";
 import { categoryRepository } from "@/repositories/category.repository";
 import { slugify } from "@/lib/slug";
-import { NotFoundError, ConflictError } from "@/lib/errors";
+import { NotFoundError, ConflictError, ValidationError } from "@/lib/errors";
 import { getPaginationParams, buildPaginatedResponse } from "@/lib/pagination";
 import { toNumber } from "@/lib/money";
 import {
@@ -209,6 +209,63 @@ export const productService = {
     const archived = await productRepository.update(id, { isArchived: true });
 
     return toProductResponse(archived);
+  },
+
+  /**
+   * The owner's menu: every live product with its availability, for the
+   * Telegram toggle screen.
+   *
+   * Deliberately not getMenu(): that one groups by category and hides
+   * unavailable products, because it serves the customer. She needs the
+   * flat list including the switched-off ones.
+   */
+  async getOwnerMenu() {
+    const products = await productRepository.findOwnerMenuProducts();
+
+    return products.map((product) => ({
+      id: product.id,
+      name: product.name,
+      description: product.description,
+      price: product.price.toNumber(),
+      isAvailable: product.isAvailable,
+      categoryName: product.category.name,
+    }));
+  },
+
+  /**
+   * Flips availability and reports both the new value and the name, so the
+   * caller can say "Chicken Empanada is now sold out" without a second
+   * query.
+   *
+   * A toggle rather than a setter because the caller is a Telegram button
+   * with no idea what the current value is — see
+   * encodeToggleProductCallback.
+   */
+  async toggleAvailability(id: string) {
+    const existing = await productRepository.findById(id);
+
+    if (!existing) {
+      throw new NotFoundError("Product not found");
+    }
+
+    if (existing.isArchived) {
+      // An archived product is not on the menu at all, so toggling its
+      // availability would change nothing a customer can see. Refusing is
+      // clearer than silently succeeding.
+      throw new ValidationError(
+        `"${existing.name}" is archived, so its availability cannot be changed`,
+      );
+    }
+
+    const updated = await productRepository.update(id, {
+      isAvailable: !existing.isAvailable,
+    });
+
+    return {
+      id: updated.id,
+      name: updated.name,
+      isAvailable: updated.isAvailable,
+    };
   },
 
   async setAvailability(id: string, isAvailable: boolean) {

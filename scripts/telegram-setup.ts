@@ -4,6 +4,7 @@ import {
   getUpdates,
   sendMessage,
   setWebhook,
+  setMyCommands,
   deleteWebhook,
   getWebhookInfo,
   getBotToken,
@@ -120,6 +121,21 @@ async function cmdSetWebhook(url?: string) {
   console.log(result.ok ? `webhook set to ${url}` : `FAILED: ${result.error}`);
 }
 
+/**
+ * The command list Telegram shows in the bot's menu button.
+ *
+ * Worth doing because the person using this is not a developer: a command
+ * she has to remember and type exactly is a command that does not get
+ * used.
+ */
+async function cmdSetCommands() {
+  const result = await setMyCommands([
+    { command: "menu", description: "See your items and mark them sold out" },
+    { command: "help", description: "What this bot can do" },
+  ]);
+  console.log(result.ok ? "command list registered" : `FAILED: ${result.error}`);
+}
+
 async function main() {
   const command = process.argv[2];
   switch (command) {
@@ -127,13 +143,14 @@ async function main() {
     case "chat-id": return cmdChatId();
     case "test": return cmdTest();
     case "set-webhook": return cmdSetWebhook(process.argv[3]);
+    case "set-commands": return cmdSetCommands();
     case "delete-webhook": {
       const r = await deleteWebhook();
       console.log(r.ok ? "webhook deleted (getUpdates will work again)" : `FAILED: ${r.error}`);
       return;
     }
     default:
-      console.log("Commands: info | chat-id | test | set-webhook <https-url> | delete-webhook");
+      console.log("Commands: info | chat-id | test | set-webhook <https-url> | set-commands | delete-webhook");
       console.log("");
       printConfig();
   }
