@@ -14,8 +14,13 @@ A modern online ordering system built for Mama F Empanada.
 
 ## Status
 
-🚧 Currently under development. The backend is complete and deployed; the
-customer-facing pages are being built (menu and cart are done, checkout is next).
+The whole customer path works and is deployed: menu, cart, checkout, GCash
+payment, and order tracking. My mother confirms GCash payments and marks items
+sold out from Telegram, which is her admin screen — there is no web dashboard
+and that is on purpose.
+
+Nobody outside the family has placed an order yet. What is deliberately not
+built, and what could be built next, is in [`docs/roadmap.md`](docs/roadmap.md).
 
 Live: <https://mama-f-empanada-ordering-system.vercel.app>
 
@@ -25,10 +30,10 @@ Live: <https://mama-f-empanada-ordering-system.vercel.app>
 including the verification scripts in `scripts/`, read and write the same tables
 the deployed app uses.
 
-This is a deliberate decision, not an oversight. The shop is not taking customer
-orders yet — there is no checkout page, nobody has been given the URL, and every
-order in the database so far was placed by me with `curl`. Running two Supabase
-projects to protect data that does not exist yet is work for no benefit.
+This was a deliberate decision while there was nothing to protect: every order
+in the database was placed by me, with `curl` or through the form. **That
+premise has now expired** — the checkout page is live, so the next order could
+be a stranger's, and local script runs would be writing beside it.
 
 What that means while it stands:
 
@@ -38,11 +43,9 @@ What that means while it stands:
 - The verification scripts create and delete their own test data, so they do not
   depend on or damage anything else in the tables.
 
-**This must change before the shop takes a real customer order.** The runbook is
-already written: [`docs/deploy.md`](docs/deploy.md), "Splitting dev and
-production databases". `scripts/seed.ts` exists so a new database can be made
-usable in one command. The trigger for doing it is the checkout page going live
-to actual customers, not any particular date.
+**This is now overdue rather than deferred.** The runbook is already written:
+[`docs/deploy.md`](docs/deploy.md), "Splitting dev and production databases".
+`scripts/seed.ts` exists so a new database can be made usable in one command.
 
 ## Scripts
 

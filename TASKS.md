@@ -312,12 +312,6 @@ Still mine to do: prices, adding products, descriptions.
 
 ## Later
 
-- Admin dashboard (order list, product/time-slot management). Low urgency:
-  Telegram is already my mother's admin screen.
-- Image upload to Supabase Storage — product photos and GCash proof.
-- A seed script. A fresh database has no products, categories or time slots, so
-  the menu is empty and no order can be placed. `scripts/create-timeslot.ts` is
-  the pattern. Prisma Studio writes empty-string UUIDs, so insert via scripts.
-- Analytics.
-- Housekeeping: the `Test Empanada` product (₱9.99, unavailable) is test data
-  still in the database.
+Moved to [`docs/roadmap.md`](docs/roadmap.md), which separates what is missing
+on purpose from what is a real gap. Keeping two lists of future work is how
+they drift apart.
